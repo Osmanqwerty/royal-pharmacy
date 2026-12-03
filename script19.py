@@ -18,6 +18,7 @@ CATEGORIES = [
 
 SCIENCE = "Проверен наукой"
 TRADITIONAL = "Традиционный"
+ADMIN_PASSWORD = "Osman 2026"
 
 DB_CONFIG = {
     "dbname": "royal_pharmacy_2",
@@ -57,6 +58,15 @@ def client_exists(conn, client_id: int) -> bool:
     exists = cur.fetchone() is not None
     cur.close()
     return exists
+
+
+def delete_client_db(conn, client_id: int) -> bool:
+    cur = conn.cursor()
+    cur.execute("DELETE FROM clients WHERE id = %s RETURNING id", (client_id,))
+    deleted = cur.fetchone() is not None
+    conn.commit()
+    cur.close()
+    return deleted
 
 
 def find_medicines(conn, categories: list[str], evidence: str | None = None):

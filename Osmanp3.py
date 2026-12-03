@@ -2,10 +2,12 @@ from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
 
 from script19 import (
+    ADMIN_PASSWORD,
     CATEGORIES,
     client_exists,
     connect_to_db,
     create_client_db,
+    delete_client_db,
     find_medicines,
     get_history_rows,
     get_suppliers_rows,
@@ -108,6 +110,29 @@ def api_create_client(client: ClientCreate):
         conn.close()
 
 
+@app.delete("/clients/{client_id}")
+def api_delete_client(
+    client_id: int,
+    password: str = Query(..., description="Спец-пароль для удаления клиента"),
+):
+    if password != ADMIN_PASSWORD:
+        raise HTTPException(status_code=403, detail="Неверный спец-пароль")
+
+    conn = connect_to_db()
+    try:
+        if not client_exists(conn, client_id):
+            raise HTTPException(status_code=404, detail="Клиент с таким ID не найден")
+
+        delete_client_db(conn, client_id)
+        return {
+            "status": "deleted",
+            "deleted_client_id": client_id,
+            "message": f"Клиент с ID {client_id} и его рекомендации удалены",
+        }
+    finally:
+        conn.close()
+
+
 @app.post("/recommendations")
 def api_create_recommendation(data: RecommendationCreate):
     valid_categories = [c for c in data.categories if c in CATEGORIES]
@@ -172,4 +197,4 @@ def api_get_history(query: str = Query(..., min_length=1)):
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("api:Osmanp3:app", host="127.0.0.1", port=8000, reload=True)
+    uvicorn.run("Osmanp3:app", host="127.0.0.1", port=8000, reload=True)

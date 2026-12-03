@@ -1,10 +1,14 @@
 import psycopg2
-from db import (
+
+from script19 import (
+    ADMIN_PASSWORD,
     CATEGORIES,
     SCIENCE,
     TRADITIONAL,
+    client_exists,
     connect_to_db,
     create_client_db,
+    delete_client_db,
     find_medicines,
     get_history_rows,
     get_suppliers_rows,
@@ -21,6 +25,28 @@ def add_client(conn):
     client_id = create_client_db(conn, name, note)
     print("Клиент сохранён. ID клиента:", client_id)
     return client_id, name
+
+
+def remove_client(conn):
+    raw_id = input("Введите ID клиента для удаления: ").strip()
+    if not raw_id.isdigit():
+        print("ID должен быть числом.")
+        return None
+
+    client_id = int(raw_id)
+    if not client_exists(conn, client_id):
+        print("Клиент с ID", client_id, "не найден.")
+        return None
+
+    password = input("Введите спец-пароль для подтверждения удаления: ").strip()
+    if password != ADMIN_PASSWORD:
+        print("Неверный пароль! Удаление отменено.")
+        return None
+
+    if delete_client_db(conn, client_id):
+        print(f"Клиент с ID {client_id} и вся его история успешно удалены.")
+        return client_id
+    return None
 
 
 def choose_categories():
@@ -148,6 +174,7 @@ def main():
         print("2. Посмотреть историю рекомендаций по ID или имени клиента")
         print("3. Поставщики и аптеки в Астане")
         print("4. Добавить нового клиента")
+        print("5. Удалить клиента по ID (требуется пароль)")
         print("0. Выход")
         choice = input("Ваш выбор: ").strip()
 
@@ -160,6 +187,11 @@ def main():
                 show_suppliers(conn)
             elif choice == "4":
                 client_id, client_name = add_client(conn)
+            elif choice == "5":
+                deleted_id = remove_client(conn)
+                if deleted_id == client_id:
+                    print("Текущий клиент удалён. Добавьте нового клиента:")
+                    client_id, client_name = add_client(conn)
             elif choice == "0":
                 break
             else:
