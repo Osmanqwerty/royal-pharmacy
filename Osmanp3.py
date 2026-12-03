@@ -1,0 +1,175 @@
+from fastapi import FastAPI, HTTPException, Query
+from pydantic import BaseModel
+
+from script19 import (
+    CATEGORIES,
+    client_exists,
+    connect_to_db,
+    create_client_db,
+    find_medicines,
+    get_history_rows,
+    get_suppliers_rows,
+    save_recommendation,
+    short_tag,
+)
+
+app = FastAPI(title="Королевская Аптека Тайланд API")
+
+
+class ClientCreate(BaseModel):
+    full_name: str
+    phone_or_note: str | None = None
+
+
+class RecommendationCreate(BaseModel):
+    client_id: int
+    categories: list[str]
+    evidence: str | None = None
+
+
+@app.get("/")
+def root():
+    return {
+        "project": "Королевская Аптека Тайланд",
+        "database": "royal_pharmacy_2",
+        "docs": "/docs",
+    }
+
+
+@app.get("/categories")
+def get_categories():
+    return {"categories": CATEGORIES}
+
+
+@app.get("/medicines")
+def api_get_medicines(
+    categories: list[str] | None = Query(default=None),
+    evidence: str | None = Query(default=None),
+):
+    conn = connect_to_db(dict_cursor=True)
+    try:
+        sql = (
+            "SELECT id, name, category, description, evidence_type FROM medicines "
+            "WHERE 1=1 "
+        )
+        params = []
+        if categories:
+            sql += "AND category = ANY(%s) "
+            params.append(categories)
+        if evidence:
+            sql += "AND evidence_type = %s "
+            params.append(evidence)
+        sql += "ORDER BY (evidence_type = 'Проверен наукой') DESC, category, id"
+
+        cur = conn.cursor()
+        cur.execute(sql, params)
+        rows = cur.fetchall()
+        cur.close()
+        return {"count": len(rows), "items": rows}
+    finally:
+        conn.close()
+
+
+@app.get("/suppliers")
+def api_get_suppliers():
+    conn = connect_to_db()
+    try:
+        rows = get_suppliers_rows(conn)
+        items = [
+            {
+                "id": r[0],
+                "name": r[1],
+                "supplier_type": r[2],
+                "address": r[3],
+                "notes": r[4],
+            }
+            for r in rows
+        ]
+        return {"count": len(items), "items": items}
+    finally:
+        conn.close()
+
+
+@app.post("/clients")
+def api_create_client(client: ClientCreate):
+    full_name = client.full_name.strip()
+    if not full_name:
+        raise HTTPException(status_code=400, detail="Имя клиента не может быть пустым")
+
+    conn = connect_to_db()
+    try:
+        client_id = create_client_db(conn, full_name, client.phone_or_note)
+        return {
+            "id": client_id,
+            "full_name": full_name,
+            "phone_or_note": client.phone_or_note,
+        }
+    finally:
+        conn.close()
+
+
+@app.post("/recommendations")
+def api_create_recommendation(data: RecommendationCreate):
+    valid_categories = [c for c in data.categories if c in CATEGORIES]
+    if not valid_categories:
+        raise HTTPException(status_code=400, detail="Укажите хотя бы одну корректную категорию")
+
+    conn = connect_to_db()
+    try:
+        if not client_exists(conn, data.client_id):
+            raise HTTPException(status_code=404, detail="Клиент с таким ID не найден")
+
+        rows = find_medicines(conn, valid_categories, data.evidence)
+        if not rows:
+            raise HTTPException(status_code=404, detail="Препараты по заданным условиям не найдены")
+
+        rec_id = save_recommendation(conn, data.client_id, valid_categories, rows)
+        return {
+            "recommendation_id": rec_id,
+            "client_id": data.client_id,
+            "categories": valid_categories,
+            "count": len(rows),
+            "medicines": [
+                {
+                    "id": r[0],
+                    "name": r[1],
+                    "category": r[2],
+                    "description": r[3],
+                    "evidence_type": r[4],
+                    "tag": short_tag(r[4]),
+                }
+                for r in rows
+            ],
+        }
+    finally:
+        conn.close()
+
+
+@app.get("/history")
+def api_get_history(query: str = Query(..., min_length=1)):
+    conn = connect_to_db()
+    try:
+        rows = get_history_rows(conn, query)
+        items = [
+            {
+                "client_id": r[0],
+                "client_name": r[1],
+                "recommendation_id": r[2],
+                "recommendation_date": r[3],
+                "medicine_number": r[4],
+                "medicine_name": r[5],
+                "medicine_category": r[6],
+                "evidence_type": r[7],
+                "tag": short_tag(r[7]),
+            }
+            for r in rows
+        ]
+        return {"count": len(items), "items": items}
+    finally:
+        conn.close()
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("api:Osmanp3:app", host="127.0.0.1", port=8000, reload=True)
