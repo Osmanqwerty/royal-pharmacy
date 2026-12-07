@@ -1,7 +1,7 @@
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
 
-from script19 import (
+from db import (
     ADMIN_PASSWORD,
     CATEGORIES,
     client_exists,

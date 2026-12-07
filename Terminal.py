@@ -1,6 +1,6 @@
 import psycopg2
 
-from script19 import (
+from db import (
     ADMIN_PASSWORD,
     CATEGORIES,
     SCIENCE,
