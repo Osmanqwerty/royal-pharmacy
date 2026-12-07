@@ -1,5 +1,9 @@
+import os
 import psycopg2
+from dotenv import load_dotenv
 from psycopg2.extras import RealDictCursor
+
+load_dotenv()
 
 CATEGORIES = [
     "Мужское здоровье и либидо",
@@ -18,14 +22,15 @@ CATEGORIES = [
 
 SCIENCE = "Проверен наукой"
 TRADITIONAL = "Традиционный"
-ADMIN_PASSWORD = "Osman 2026"
+
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
 
 DB_CONFIG = {
-    "dbname": "royal_pharmacy_2",
-    "user": "postgres",
-    "password": "postgres",
-    "host": "localhost",
-    "port": 5432,
+    "dbname": os.getenv("DB_NAME", "royal_pharmacy_2"),
+    "user": os.getenv("DB_USER", "postgres"),
+    "password": os.getenv("DB_PASSWORD", ""),
+    "host": os.getenv("DB_HOST", "localhost"),
+    "port": int(os.getenv("DB_PORT", "5432")),
 }
 
 
