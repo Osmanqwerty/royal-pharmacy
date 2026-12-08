@@ -1,9 +1,11 @@
-from fastapi import FastAPI, HTTPException, Query
+import secrets
+from fastapi import FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel
 
 from db import (
     ADMIN_PASSWORD,
     CATEGORIES,
+    authenticate_user_db,
     client_exists,
     connect_to_db,
     create_client_db,
@@ -11,11 +13,26 @@ from db import (
     find_medicines,
     get_history_rows,
     get_suppliers_rows,
+    get_user_by_id_db,
+    register_user_db,
     save_recommendation,
     short_tag,
 )
 
 app = FastAPI(title="Королевская Аптека Тайланд API")
+
+ACTIVE_TOKENS: dict[str, int] = {}
+
+
+class RegisterRequest(BaseModel):
+    username: str
+    password: str
+    admin_password: str | None = None
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
 
 
 class ClientCreate(BaseModel):
@@ -29,6 +46,38 @@ class RecommendationCreate(BaseModel):
     evidence: str | None = None
 
 
+def get_current_user(authorization: str | None) -> dict:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=401,
+            detail="Требуется авторизация (заголовок Authorization: Bearer <token>)",
+        )
+
+    token = authorization.removeprefix("Bearer ").strip()
+    user_id = ACTIVE_TOKENS.get(token)
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Недействительный или истёкший токен")
+
+    conn = connect_to_db()
+    try:
+        user = get_user_by_id_db(conn, user_id)
+    finally:
+        conn.close()
+
+    if not user:
+        ACTIVE_TOKENS.pop(token, None)
+        raise HTTPException(status_code=401, detail="Пользователь не найден")
+
+    return user
+
+
+def require_admin(authorization: str | None) -> dict:
+    user = get_current_user(authorization)
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Доступ разрешён только администратору")
+    return user
+
+
 @app.get("/")
 def root():
     return {
@@ -36,6 +85,52 @@ def root():
         "database": "royal_pharmacy_2",
         "docs": "/docs",
     }
+
+
+@app.post("/auth/register")
+def api_register(data: RegisterRequest):
+    role = "user"
+    if data.admin_password is not None:
+        if not ADMIN_PASSWORD or data.admin_password != ADMIN_PASSWORD:
+            raise HTTPException(status_code=403, detail="Неверный пароль администратора")
+        role = "admin"
+
+    conn = connect_to_db()
+    try:
+        user = register_user_db(conn, data.username, data.password, role=role)
+        return {
+            "status": "registered",
+            "user": user,
+        }
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
+    finally:
+        conn.close()
+
+
+@app.post("/auth/login")
+def api_login(data: LoginRequest):
+    conn = connect_to_db()
+    try:
+        user = authenticate_user_db(conn, data.username, data.password)
+    finally:
+        conn.close()
+
+    if not user:
+        raise HTTPException(status_code=401, detail="Неверный логин или пароль")
+
+    token = secrets.token_urlsafe(32)
+    ACTIVE_TOKENS[token] = user["id"]
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": user,
+    }
+
+
+@app.get("/auth/me")
+def api_me(authorization: str | None = Header(default=None)):
+    return {"user": get_current_user(authorization)}
 
 
 @app.get("/categories")
@@ -113,10 +208,9 @@ def api_create_client(client: ClientCreate):
 @app.delete("/clients/{client_id}")
 def api_delete_client(
     client_id: int,
-    password: str = Query(..., description="Спец-пароль для удаления клиента"),
+    authorization: str | None = Header(default=None),
 ):
-    if password != ADMIN_PASSWORD:
-        raise HTTPException(status_code=403, detail="Неверный спец-пароль")
+    require_admin(authorization)
 
     conn = connect_to_db()
     try:
@@ -197,4 +291,4 @@ def api_get_history(query: str = Query(..., min_length=1)):
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("Osmanp3:app", host="127.0.0.1", port=8000, reload=True)
+    uvicorn.run("Webapi:app", host="127.0.0.1", port=8000, reload=True)
