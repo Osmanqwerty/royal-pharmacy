@@ -5,7 +5,7 @@
 * **Бэкенд:** Python, FastAPI, Uvicorn, Pydantic
 * **База данных:** PostgreSQL (`psycopg2-binary`)
 * **Безопасность:** хранение конфигов в `.env` (`python-dotenv`), хеширование паролей, защита от SQL-инъекций
-* **Фронтенд:** HTML, CSS, JavaScript
+* **Фронтенд:** PyQt5 or PyQt6
 
 ---
 
