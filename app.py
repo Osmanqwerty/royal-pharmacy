@@ -1,16 +1,18 @@
+import os
 import sys
 from typing import Any
 
 import requests
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QFont, QIntValidator
+from PyQt6.QtCore import QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QBrush, QColor, QFont, QIntValidator, QPainter
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QButtonGroup,
+    QCheckBox,
     QComboBox,
-    QFormLayout,
     QFrame,
-    QGroupBox,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -20,191 +22,151 @@ from PyQt6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
-    QSplitter,
+    QScrollArea,
+    QSizePolicy,
+    QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
-API_BASE_URL = "http://127.0.0.1:8000"
-EVIDENCE_SCIENCE = "Проверен наукой"
-EVIDENCE_TRADITIONAL = "Традиционный"
+API_BASE_URL = os.getenv("API_BASE_URL", "http://127.0.0.1:8000")
+SCIENCE = "Проверен наукой"
+TRADITIONAL = "Традиционный"
+SCIENCE_TEXT = "#0B6556"
+TRADITIONAL_TEXT = "#8A5A0B"
 
-APP_STYLESHEET = """
-QWidget {
-    background-color: #f5f6f8;
-    color: #1f2937;
-    font-family: "Segoe UI", "Noto Sans", "DejaVu Sans", sans-serif;
-    font-size: 13px;
+STYLE = """
+QWidget#root, QWidget#authRoot, QWidget#page { background: #EEF3F1; }
+QLabel { background: transparent; color: #14231F; }
+QToolTip { background: #14231F; color: #FFFFFF; border: none; padding: 6px; }
+
+QFrame#sidebar, QFrame#brandPanel { background: #0F2F28; }
+QLabel#sideTitle { color: #FFFFFF; font-size: 15px; font-weight: 700; }
+QLabel#sideUser { color: #FFFFFF; font-size: 14px; font-weight: 600; }
+QLabel#sideRole { color: #9FBFB4; font-size: 12px; }
+QLabel#brandTitle { color: #FFFFFF; font-size: 28px; font-weight: 700; }
+QLabel#brandText { color: #B7D2C8; font-size: 14px; }
+
+QPushButton#nav {
+    background: transparent; color: #C9DDD6; border: none;
+    border-left: 3px solid transparent; border-radius: 0;
+    text-align: left; padding: 12px 20px; font-size: 14px;
+}
+QPushButton#nav:hover { background: rgba(255, 255, 255, 6%); }
+QPushButton#nav:checked {
+    background: rgba(255, 255, 255, 12%); color: #FFFFFF;
+    border-left: 3px solid #E2A52B;
+}
+QPushButton#ghost {
+    background: transparent; color: #CFE3DC; border: 1px solid #2D5A4E;
+    border-radius: 8px; padding: 8px 12px;
+}
+QPushButton#ghost:hover { background: #17463B; }
+
+QLabel#pageTitle { font-size: 26px; font-weight: 700; color: #0F2F28; }
+QLabel#pageSub { font-size: 14px; color: #5E6F69; }
+QLabel#sectionLabel { font-size: 15px; font-weight: 600; }
+QLabel#fieldLabel { font-size: 12px; color: #5E6F69; }
+QLabel#muted { font-size: 12px; color: #5E6F69; }
+QLabel#groupTitle { font-size: 16px; font-weight: 700; color: #0F2F28; padding-top: 6px; }
+QLabel#cardTitle { font-size: 15px; font-weight: 600; }
+QLabel#empty { color: #5E6F69; font-size: 14px; }
+
+QFrame#card { background: #FFFFFF; border: 1px solid #D5E0DB; border-radius: 12px; }
+QFrame#stripe {
+    border: none; background: #1FA38D;
+    border-top-left-radius: 11px; border-bottom-left-radius: 11px;
+}
+QFrame#stripe[evidence="traditional"] { background: #D9922B; }
+QFrame#divider { background: #E3EBE7; border: none; }
+
+QLabel#badge {
+    border-radius: 9px; padding: 3px 10px; font-size: 12px; font-weight: 600;
+    background: #DDF3EE; color: #0B6556;
+}
+QLabel#badge[evidence="traditional"] { background: #FBEBCF; color: #8A5A0B; }
+QLabel#tag {
+    background: #EEF3F1; color: #3D524B; border-radius: 9px;
+    padding: 3px 10px; font-size: 12px;
 }
 
-QMainWindow, QDialog {
-    background-color: #f5f6f8;
+QLineEdit, QComboBox {
+    background: #FFFFFF; border: 1px solid #C9D6D0; border-radius: 8px;
+    padding: 9px 12px; selection-background-color: #1D6B58;
 }
-
-QGroupBox {
-    background-color: #ffffff;
-    border: 1px solid #d0d5dd;
-    border-radius: 4px;
-    margin-top: 10px;
-    padding: 14px 12px 12px 12px;
-    font-weight: 600;
+QLineEdit:focus, QComboBox:focus { border: 1px solid #1D6B58; }
+QComboBox QAbstractItemView {
+    background: #FFFFFF; border: 1px solid #D5E0DB; outline: 0;
+    selection-background-color: #E7F0EC; selection-color: #14231F;
 }
-
-QGroupBox::title {
-    subcontrol-origin: margin;
-    subcontrol-position: top left;
-    left: 10px;
-    padding: 0 4px;
-    background-color: #ffffff;
-    color: #1f2937;
-}
-
-QFrame#statusBar {
-    background-color: #ffffff;
-    border: 1px solid #d0d5dd;
-    border-radius: 4px;
-}
-
-QTabWidget::pane {
-    border: 1px solid #d0d5dd;
-    background-color: #ffffff;
-    border-radius: 4px;
-    top: -1px;
-}
-
-QTabBar::tab {
-    background-color: #e9ecf0;
-    color: #374151;
-    border: 1px solid #d0d5dd;
-    border-bottom: none;
-    padding: 7px 16px;
-    margin-right: 2px;
-    border-top-left-radius: 4px;
-    border-top-right-radius: 4px;
-}
-
-QTabBar::tab:selected {
-    background-color: #ffffff;
-    color: #111827;
-    font-weight: 600;
-}
-
-QTabBar::tab:hover:!selected {
-    background-color: #dfe4ea;
-}
-
-QLineEdit, QComboBox, QListWidget {
-    background-color: #ffffff;
-    border: 1px solid #c5cbd3;
-    border-radius: 3px;
-    padding: 5px 8px;
-    color: #1f2937;
-}
-
-QLineEdit:focus, QComboBox:focus, QListWidget:focus {
-    border-color: #2b579a;
-}
-
-QComboBox::drop-down {
-    border: none;
-    width: 22px;
-}
-
-QTableWidget {
-    background-color: #ffffff;
-    alternate-background-color: #f9fafb;
-    border: 1px solid #d0d5dd;
-    gridline-color: #e5e7eb;
-    selection-background-color: #dbeafe;
-    selection-color: #111827;
-}
-
-QHeaderView::section {
-    background-color: #f0f2f5;
-    color: #1f2937;
-    font-weight: 600;
-    border: none;
-    border-right: 1px solid #d0d5dd;
-    border-bottom: 1px solid #d0d5dd;
-    padding: 6px 8px;
-    text-align: left;
-}
+QCheckBox { color: #5E6F69; spacing: 8px; }
 
 QPushButton {
-    background-color: #ffffff;
-    color: #1f2937;
-    border: 1px solid #c5cbd3;
-    border-radius: 3px;
-    padding: 6px 14px;
-    font-weight: 500;
+    background: #FFFFFF; color: #14231F; border: 1px solid #C9D6D0;
+    border-radius: 8px; padding: 9px 16px; font-weight: 500;
 }
-
-QPushButton:hover {
-    background-color: #f3f4f6;
-}
-
-QPushButton:pressed {
-    background-color: #e5e7eb;
-}
-
-QPushButton:disabled {
-    background-color: #f3f4f6;
-    color: #9ca3af;
-    border-color: #e5e7eb;
-}
-
+QPushButton:hover { background: #F1F6F3; }
+QPushButton:pressed { background: #E7F0EC; }
+QPushButton:disabled { color: #9AAAA4; background: #F1F4F2; }
 QPushButton#primaryButton {
-    background-color: #2b579a;
-    color: #ffffff;
-    border: 1px solid #244980;
+    background: #1D6B58; color: #FFFFFF; border: 1px solid #1D6B58; font-weight: 600;
 }
-
-QPushButton#primaryButton:hover {
-    background-color: #23477d;
-}
-
-QPushButton#primaryButton:pressed {
-    background-color: #1c3964;
-}
-
+QPushButton#primaryButton:hover { background: #175646; }
+QPushButton#primaryButton:disabled { background: #B9CCC5; border-color: #B9CCC5; color: #FFFFFF; }
 QPushButton#dangerButton {
-    background-color: #b91c1c;
-    color: #ffffff;
-    border: 1px solid #991b1b;
+    background: #B3261E; color: #FFFFFF; border: 1px solid #B3261E; font-weight: 600;
+}
+QPushButton#dangerButton:hover { background: #8F1D17; }
+
+QPushButton#chip {
+    background: #FFFFFF; border: 1px solid #C9D6D0; border-radius: 17px;
+    padding: 8px 14px; text-align: left;
+}
+QPushButton#chip:hover { background: #F1F6F3; }
+QPushButton#chip:checked { background: #1D6B58; border-color: #1D6B58; color: #FFFFFF; }
+
+QPushButton#seg { background: #FFFFFF; border: 1px solid #C9D6D0; border-radius: 0; padding: 8px 16px; }
+QPushButton#seg[pos="left"] { border-top-left-radius: 8px; border-bottom-left-radius: 8px; }
+QPushButton#seg[pos="mid"] { border-left: none; }
+QPushButton#seg[pos="right"] {
+    border-left: none; border-top-right-radius: 8px; border-bottom-right-radius: 8px;
+}
+QPushButton#seg:hover { background: #F1F6F3; }
+QPushButton#seg:checked { background: #1D6B58; border-color: #1D6B58; color: #FFFFFF; }
+
+QTableWidget {
+    background: #FFFFFF; alternate-background-color: #F7FAF8;
+    border: 1px solid #D5E0DB; border-radius: 8px; gridline-color: transparent;
+    selection-background-color: #E7F0EC; selection-color: #14231F; outline: 0;
+}
+QTableWidget::item { padding: 6px 8px; border-bottom: 1px solid #EDF2EF; }
+QHeaderView::section {
+    background: #F1F6F3; color: #3D524B; font-weight: 600; border: none;
+    border-bottom: 1px solid #D5E0DB; padding: 10px; text-align: left;
 }
 
-QPushButton#dangerButton:hover {
-    background-color: #991b1b;
+QListWidget {
+    background: #FFFFFF; border: 1px solid #D5E0DB; border-radius: 10px;
+    padding: 6px; outline: 0;
 }
+QListWidget::item { padding: 10px 12px; border-radius: 8px; }
+QListWidget::item:hover { background: #F1F6F3; }
+QListWidget::item:selected { background: #E7F0EC; color: #14231F; }
 
-QPushButton#dangerButton:disabled {
-    background-color: #f3f4f6;
-    color: #9ca3af;
-    border: 1px solid #e5e7eb;
-}
+QScrollArea { background: transparent; border: none; }
+QScrollArea > QWidget > QWidget { background: transparent; }
+QWidget#scrollBody { background: transparent; }
+QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
+QScrollBar::handle:vertical { background: #BFD0C9; border-radius: 4px; min-height: 30px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
 
-QLabel#mutedLabel {
-    color: #6b7280;
-    font-size: 12px;
-    background-color: transparent;
-}
-
-QLabel#headerTitle {
-    font-size: 15px;
-    font-weight: 700;
-    color: #111827;
-    background-color: transparent;
-}
-
-QLabel#statusInfo {
-    color: #374151;
-    background-color: transparent;
-}
+QLabel#toast { background: #14231F; color: #FFFFFF; border-radius: 10px; font-size: 13px; }
+QLabel#toast[kind="error"] { background: #B3261E; }
+QLabel#toast[kind="success"] { background: #1D6B58; }
 """
-
 
 class ApiError(Exception):
     def __init__(self, message: str, status_code: int | None = None):
@@ -369,25 +331,857 @@ class ApiClient:
         return self._request("GET", "/suppliers")
 
 
-def configure_table(table: QTableWidget, headers: list[str]) -> None:
-    table.setColumnCount(len(headers))
-    table.setHorizontalHeaderLabels(headers)
-    table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-    table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-    table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-    table.setAlternatingRowColors(True)
-    table.setWordWrap(True)
-    table.verticalHeader().setVisible(False)
+
+def repolish(widget: QWidget) -> None:
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
 
 
-def format_iso_date(value: Any) -> str:
-    if value is None:
-        return ""
-    text = str(value)
+def clear_layout(layout) -> None:
+    while layout.count():
+        item = layout.takeAt(0)
+        widget = item.widget()
+        if widget is not None:
+            widget.deleteLater()
+        elif item.layout() is not None:
+            clear_layout(item.layout())
+
+
+def reset_grid(grid: QGridLayout) -> None:
+    clear_layout(grid)
+    for row in range(grid.rowCount() + 1):
+        grid.setRowStretch(row, 0)
+
+
+def evidence_key(evidence: str) -> str:
+    return "science" if evidence == SCIENCE else "traditional"
+
+
+def format_date(value: Any) -> str:
+    text = str(value or "")
     if "T" in text:
         date_part, time_part = text.split("T", 1)
         return f"{date_part} {time_part[:5]}"
     return text
+
+
+def make_badge(evidence: str) -> QLabel:
+    badge = QLabel(evidence)
+    badge.setObjectName("badge")
+    badge.setProperty("evidence", evidence_key(evidence))
+    badge.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+    return badge
+
+
+def make_card(margins=(20, 18, 20, 18), spacing: int = 12) -> tuple[QFrame, QVBoxLayout]:
+    card = QFrame()
+    card.setObjectName("card")
+    layout = QVBoxLayout(card)
+    layout.setContentsMargins(*margins)
+    layout.setSpacing(spacing)
+    return card, layout
+
+
+def make_scroll() -> tuple[QScrollArea, QWidget]:
+    scroll = QScrollArea()
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
+    body = QWidget()
+    body.setObjectName("scrollBody")
+    scroll.setWidget(body)
+    return scroll, body
+
+
+def section(text: str) -> QLabel:
+    label = QLabel(text)
+    label.setObjectName("sectionLabel")
+    return label
+
+
+def muted(text: str, wrap: bool = False) -> QLabel:
+    label = QLabel(text)
+    label.setObjectName("muted")
+    label.setWordWrap(wrap)
+    return label
+
+
+def labeled(text: str, widget: QWidget) -> QWidget:
+    box = QWidget()
+    layout = QVBoxLayout(box)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(6)
+    label = QLabel(text)
+    label.setObjectName("fieldLabel")
+    layout.addWidget(label)
+    layout.addWidget(widget)
+    return box
+
+
+def notify(widget: QWidget, text: str, kind: str = "info") -> None:
+    window = widget.window()
+    toast = getattr(window, "toast", None)
+    if toast is not None:
+        toast.show_message(text, kind)
+
+
+def call_api(widget: QWidget, func, *args, **kwargs):
+    QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+    try:
+        return func(*args, **kwargs)
+    except ApiError as exc:
+        notify(widget, exc.message, "error")
+        return None
+    finally:
+        QApplication.restoreOverrideCursor()
+
+
+class Toast(QLabel):
+    def __init__(self, parent: QWidget):
+        super().__init__(parent)
+        self.setObjectName("toast")
+        self.setWordWrap(True)
+        self.setMargin(14)
+        self.setFixedWidth(360)
+        self.hide()
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self.hide)
+
+    def show_message(self, text: str, kind: str = "info") -> None:
+        self.setProperty("kind", kind)
+        repolish(self)
+        self.setText(text)
+        self.setFixedHeight(max(self.heightForWidth(360), 46))
+        self.reposition()
+        self.raise_()
+        self.show()
+        self.timer.start(4500)
+
+    def reposition(self) -> None:
+        parent = self.parentWidget()
+        if parent is not None:
+            self.move(parent.width() - self.width() - 24, 20)
+
+
+class BrandMark(QWidget):
+    def __init__(self, size: int = 56):
+        super().__init__()
+        self.setFixedSize(size, size)
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        side = float(self.width())
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#E2A52B"))
+        painter.drawRoundedRect(QRectF(0, 0, side, side), side * 0.28, side * 0.28)
+        painter.setBrush(QColor("#0F2F28"))
+        arm = side * 0.16
+        length = side * 0.56
+        center = side / 2
+        painter.drawRoundedRect(QRectF(center - arm / 2, center - length / 2, arm, length), arm / 2, arm / 2)
+        painter.drawRoundedRect(QRectF(center - length / 2, center - arm / 2, length, arm), arm / 2, arm / 2)
+
+
+class Segmented(QWidget):
+    changed = pyqtSignal()
+
+    def __init__(self, options: list[tuple[str, Any]]):
+        super().__init__()
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        self.values: list[Any] = []
+        for index, (label, value) in enumerate(options):
+            button = QPushButton(label)
+            button.setObjectName("seg")
+            button.setCheckable(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            if index == 0:
+                position = "left"
+            elif index == len(options) - 1:
+                position = "right"
+            else:
+                position = "mid"
+            button.setProperty("pos", position)
+            self.group.addButton(button, index)
+            layout.addWidget(button)
+            self.values.append(value)
+        self.group.button(0).setChecked(True)
+        self.group.idClicked.connect(lambda _index: self.changed.emit())
+
+    def value(self) -> Any:
+        return self.values[self.group.checkedId()]
+
+    def reset(self) -> None:
+        self.group.button(0).setChecked(True)
+
+
+class MedicineCard(QFrame):
+    def __init__(self, item: dict[str, Any]):
+        super().__init__()
+        self.setObjectName("card")
+        evidence = str(item.get("evidence_type", ""))
+
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+
+        stripe = QFrame()
+        stripe.setObjectName("stripe")
+        stripe.setProperty("evidence", evidence_key(evidence))
+        stripe.setFixedWidth(7)
+        row.addWidget(stripe)
+
+        body = QVBoxLayout()
+        body.setContentsMargins(16, 14, 16, 14)
+        body.setSpacing(6)
+
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        top.addWidget(muted(f"№{item.get('id', '')}"))
+        title = QLabel(str(item.get("name", "")))
+        title.setObjectName("cardTitle")
+        title.setWordWrap(True)
+        top.addWidget(title, 1)
+        body.addLayout(top)
+
+        body.addWidget(muted(str(item.get("category", ""))))
+
+        description = QLabel(str(item.get("description", "")))
+        description.setWordWrap(True)
+        body.addWidget(description)
+
+        foot = QHBoxLayout()
+        foot.addWidget(make_badge(evidence))
+        foot.addStretch()
+        body.addLayout(foot)
+
+        row.addLayout(body, 1)
+
+
+def fill_cards(grid: QGridLayout, items: list[dict[str, Any]]) -> None:
+    reset_grid(grid)
+    if not items:
+        label = QLabel("Препараты не найдены.")
+        label.setObjectName("empty")
+        grid.addWidget(label, 0, 0, 1, 2)
+        return
+
+    row = 0
+    for evidence, title in ((SCIENCE, "Проверены наукой"), (TRADITIONAL, "Традиционные")):
+        group = [item for item in items if item.get("evidence_type") == evidence]
+        if not group:
+            continue
+        header = QLabel(f"{title} ({len(group)})")
+        header.setObjectName("groupTitle")
+        grid.addWidget(header, row, 0, 1, 2)
+        row += 1
+        for index, item in enumerate(group):
+            grid.addWidget(MedicineCard(item), row + index // 2, index % 2, Qt.AlignmentFlag.AlignTop)
+        row += (len(group) + 1) // 2
+    grid.setRowStretch(row, 1)
+
+
+def show_hint(grid: QGridLayout, text: str) -> None:
+    reset_grid(grid)
+    label = QLabel(text)
+    label.setObjectName("empty")
+    label.setWordWrap(True)
+    grid.addWidget(label, 0, 0, 1, 2)
+    grid.setRowStretch(1, 1)
+
+
+class Page(QWidget):
+    def __init__(self, title: str, subtitle: str = ""):
+        super().__init__()
+        self.setObjectName("page")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.root = QVBoxLayout(self)
+        self.root.setContentsMargins(32, 26, 32, 24)
+        self.root.setSpacing(16)
+        heading = QLabel(title)
+        heading.setObjectName("pageTitle")
+        self.root.addWidget(heading)
+        if subtitle:
+            sub = QLabel(subtitle)
+            sub.setObjectName("pageSub")
+            sub.setWordWrap(True)
+            self.root.addWidget(sub)
+
+
+class PickPage(Page):
+    def __init__(self, api: ApiClient, known_clients: dict[int, str]):
+        super().__init__(
+            "Подбор препаратов",
+            "Отметьте проблемы клиента. Подборку можно сначала посмотреть, а потом сохранить в историю.",
+        )
+        self.api = api
+        self.known_clients = known_clients
+        self.chips: list[QPushButton] = []
+
+        card, box = make_card((20, 16, 20, 18), 14)
+
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        top.addWidget(QLabel("ID клиента"))
+        self.client_input = QLineEdit()
+        self.client_input.setValidator(QIntValidator(1, 999999999))
+        self.client_input.setPlaceholderText("например 1")
+        self.client_input.setFixedWidth(120)
+        self.client_input.textChanged.connect(self._update_client_label)
+        top.addWidget(self.client_input)
+        self.client_label = muted("")
+        top.addWidget(self.client_label, 1)
+        top.addWidget(QLabel("Показать"))
+        self.evidence = Segmented([("Все", None), (SCIENCE, SCIENCE), (TRADITIONAL, TRADITIONAL)])
+        top.addWidget(self.evidence)
+        box.addLayout(top)
+
+        head = QHBoxLayout()
+        head.addWidget(section("Проблемы со здоровьем"))
+        self.selected_label = muted("Выбрано: 0")
+        head.addWidget(self.selected_label)
+        head.addStretch()
+        clear_button = QPushButton("Снять выбор")
+        clear_button.clicked.connect(self._clear_selection)
+        head.addWidget(clear_button)
+        box.addLayout(head)
+
+        self.chip_grid = QGridLayout()
+        self.chip_grid.setSpacing(8)
+        box.addLayout(self.chip_grid)
+
+        actions = QHBoxLayout()
+        actions.setSpacing(10)
+        self.preview_button = QPushButton("Показать подборку")
+        self.preview_button.clicked.connect(self.preview)
+        actions.addWidget(self.preview_button)
+        self.save_button = QPushButton("Подобрать и сохранить")
+        self.save_button.setObjectName("primaryButton")
+        self.save_button.clicked.connect(self.save)
+        actions.addWidget(self.save_button)
+        actions.addStretch()
+        box.addLayout(actions)
+        self.root.addWidget(card)
+
+        self.banner = QLabel("")
+        self.banner.setWordWrap(True)
+        self.banner.hide()
+        self.root.addWidget(self.banner)
+
+        scroll, body = make_scroll()
+        self.grid = QGridLayout(body)
+        self.grid.setContentsMargins(0, 0, 6, 0)
+        self.grid.setHorizontalSpacing(14)
+        self.grid.setVerticalSpacing(12)
+        self.grid.setColumnStretch(0, 1)
+        self.grid.setColumnStretch(1, 1)
+        show_hint(self.grid, "Здесь появится подборка препаратов: сначала проверенные наукой, затем традиционные.")
+        self.root.addWidget(scroll, 1)
+
+    def set_categories(self, categories: list[str]) -> None:
+        clear_layout(self.chip_grid)
+        self.chips = []
+        for index, category in enumerate(categories):
+            chip = QPushButton(category)
+            chip.setObjectName("chip")
+            chip.setCheckable(True)
+            chip.setCursor(Qt.CursorShape.PointingHandCursor)
+            chip.toggled.connect(self._update_selected)
+            self.chip_grid.addWidget(chip, index // 3, index % 3)
+            self.chips.append(chip)
+        for column in range(3):
+            self.chip_grid.setColumnStretch(column, 1)
+
+    def select_client(self, client_id: int) -> None:
+        self.client_input.setText(str(client_id))
+
+    def client_deleted(self, client_id: int) -> None:
+        if self.client_input.text().strip() == str(client_id):
+            self.client_input.clear()
+            self.banner.hide()
+            show_hint(self.grid, "Клиент удалён. Укажите другого клиента.")
+
+    def _selected(self) -> list[str]:
+        return [chip.text() for chip in self.chips if chip.isChecked()]
+
+    def _update_selected(self) -> None:
+        self.selected_label.setText(f"Выбрано: {len(self._selected())}")
+
+    def _clear_selection(self) -> None:
+        for chip in self.chips:
+            chip.setChecked(False)
+
+    def _update_client_label(self) -> None:
+        raw = self.client_input.text().strip()
+        name = self.known_clients.get(int(raw), "") if raw.isdigit() else ""
+        self.client_label.setText(name)
+
+    def _show_banner(self, text: str, kind: str) -> None:
+        if kind == "success":
+            style = "background: #DDF3EE; color: #0B6556;"
+        else:
+            style = "background: #E3EBE7; color: #14231F;"
+        self.banner.setStyleSheet(style + " border-radius: 10px; padding: 10px 14px;")
+        self.banner.setText(text)
+        self.banner.show()
+
+    def preview(self) -> None:
+        categories = self._selected()
+        if not categories:
+            notify(self, "Отметьте хотя бы одну проблему.", "error")
+            return
+        data = call_api(self, self.api.get_medicines, categories=categories, evidence=self.evidence.value())
+        if data is None:
+            return
+        items = data.get("items", [])
+        fill_cards(self.grid, items)
+        self._show_banner(f"Найдено препаратов: {len(items)}. Подборка пока не сохранена.", "info")
+
+    def save(self) -> None:
+        raw = self.client_input.text().strip()
+        if not raw.isdigit():
+            notify(self, "Укажите числовой ID клиента.", "error")
+            return
+        categories = self._selected()
+        if not categories:
+            notify(self, "Отметьте хотя бы одну проблему.", "error")
+            return
+        data = call_api(self, self.api.create_recommendation, int(raw), categories, self.evidence.value())
+        if data is None:
+            return
+        medicines = data.get("medicines", [])
+        fill_cards(self.grid, medicines)
+        self._show_banner(
+            f"Рекомендация №{data.get('recommendation_id')} сохранена для клиента ID {raw}. "
+            f"Препаратов: {len(medicines)}.",
+            "success",
+        )
+        notify(self, "Подборка сохранена в истории.", "success")
+
+
+class CatalogPage(Page):
+    def __init__(self, api: ApiClient):
+        super().__init__("Каталог", "Все препараты базы: поиск, категория и доказательность.")
+        self.api = api
+        self.items: list[dict[str, Any]] = []
+
+        bar = QHBoxLayout()
+        bar.setSpacing(12)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Поиск по названию или описанию")
+        self.search.textChanged.connect(self.apply_filter)
+        bar.addWidget(self.search, 1)
+        self.category = QComboBox()
+        self.category.setMinimumWidth(250)
+        self.category.addItem("Все категории", None)
+        self.category.currentIndexChanged.connect(self.load)
+        bar.addWidget(self.category)
+        self.evidence = Segmented([("Все", None), (SCIENCE, SCIENCE), (TRADITIONAL, TRADITIONAL)])
+        self.evidence.changed.connect(self.load)
+        bar.addWidget(self.evidence)
+        self.count = muted("")
+        bar.addWidget(self.count)
+        self.root.addLayout(bar)
+
+        self.table = QTableWidget()
+        self.table.setColumnCount(5)
+        self.table.setHorizontalHeaderLabels(["№", "Название", "Категория", "Доказательность", "Описание"])
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setAlternatingRowColors(True)
+        self.table.setShowGrid(False)
+        self.table.setWordWrap(True)
+        self.table.verticalHeader().setVisible(False)
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        self.table.setColumnWidth(1, 230)
+        self.table.setColumnWidth(2, 200)
+        self.root.addWidget(self.table, 1)
+
+    def set_categories(self, categories: list[str]) -> None:
+        self.category.blockSignals(True)
+        self.category.clear()
+        self.category.addItem("Все категории", None)
+        for category in categories:
+            self.category.addItem(category, category)
+        self.category.blockSignals(False)
+
+    def load(self) -> None:
+        category = self.category.currentData()
+        data = call_api(
+            self,
+            self.api.get_medicines,
+            categories=[category] if category else None,
+            evidence=self.evidence.value(),
+        )
+        if data is None:
+            return
+        self.items = data.get("items", [])
+        self.apply_filter()
+
+    def apply_filter(self) -> None:
+        query = self.search.text().strip().lower()
+        items = [
+            item
+            for item in self.items
+            if query in f"{item.get('name', '')} {item.get('description', '')} {item.get('category', '')}".lower()
+        ]
+        self.count.setText(f"Найдено: {len(items)}")
+        self.table.setRowCount(len(items))
+        for row, item in enumerate(items):
+            number = QTableWidgetItem(str(item.get("id", "")))
+            number.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            evidence_text = str(item.get("evidence_type", ""))
+            evidence = QTableWidgetItem(evidence_text)
+            color = SCIENCE_TEXT if evidence_text == SCIENCE else TRADITIONAL_TEXT
+            evidence.setForeground(QBrush(QColor(color)))
+            font = QFont(evidence.font())
+            font.setBold(True)
+            evidence.setFont(font)
+            self.table.setItem(row, 0, number)
+            self.table.setItem(row, 1, QTableWidgetItem(str(item.get("name", ""))))
+            self.table.setItem(row, 2, QTableWidgetItem(str(item.get("category", ""))))
+            self.table.setItem(row, 3, evidence)
+            self.table.setItem(row, 4, QTableWidgetItem(str(item.get("description", ""))))
+        self.table.resizeRowsToContents()
+
+
+class ClientsPage(Page):
+    client_created = pyqtSignal(int, str)
+    client_chosen = pyqtSignal(int, str)
+
+    def __init__(self, api: ApiClient, known_clients: dict[int, str]):
+        super().__init__("Клиенты", "Заведите клиента, чтобы сохранять для него подборки.")
+        self.api = api
+        self.known_clients = known_clients
+        self.last_client: tuple[int, str] | None = None
+
+        row = QHBoxLayout()
+        row.setSpacing(18)
+
+        create, create_layout = make_card((22, 20, 22, 20), 14)
+        create_layout.addWidget(section("Новый клиент"))
+        self.name_input = QLineEdit()
+        self.name_input.setPlaceholderText("Например: Иван Петров")
+        self.note_input = QLineEdit()
+        self.note_input.setPlaceholderText("Телефон или заметка (необязательно)")
+        self.note_input.returnPressed.connect(self._create)
+        create_layout.addWidget(labeled("Имя клиента", self.name_input))
+        create_layout.addWidget(labeled("Контакт или заметка", self.note_input))
+        self.create_button = QPushButton("Создать клиента")
+        self.create_button.setObjectName("primaryButton")
+        self.create_button.clicked.connect(self._create)
+        create_layout.addWidget(self.create_button)
+        self.go_button = QPushButton("Перейти к подбору")
+        self.go_button.setEnabled(False)
+        self.go_button.clicked.connect(self._go)
+        create_layout.addWidget(self.go_button)
+        create_layout.addStretch()
+        row.addWidget(create, 1)
+
+        listing, listing_layout = make_card((22, 20, 22, 20), 12)
+        listing_layout.addWidget(section("Созданные в этой сессии"))
+        listing_layout.addWidget(muted("Нажмите на клиента, чтобы подобрать ему препараты.", True))
+        self.list = QListWidget()
+        self.list.itemClicked.connect(self._chosen)
+        listing_layout.addWidget(self.list, 1)
+        row.addWidget(listing, 1)
+
+        self.root.addLayout(row, 1)
+
+    def _create(self) -> None:
+        name = self.name_input.text().strip()
+        note = self.note_input.text().strip()
+        if not name:
+            notify(self, "Введите имя клиента.", "error")
+            return
+        client = call_api(self, self.api.create_client, name, note or None)
+        if client is None:
+            return
+        client_id = int(client.get("id"))
+        client_name = str(client.get("full_name", name))
+        self.known_clients[client_id] = client_name
+        self.last_client = (client_id, client_name)
+        item = QListWidgetItem(f"ID {client_id}   {client_name}")
+        item.setData(Qt.ItemDataRole.UserRole, client_id)
+        self.list.insertItem(0, item)
+        self.go_button.setEnabled(True)
+        self.name_input.clear()
+        self.note_input.clear()
+        notify(self, f"Клиент создан: {client_name} (ID {client_id}).", "success")
+        self.client_created.emit(client_id, client_name)
+
+    def _go(self) -> None:
+        if self.last_client is not None:
+            self.client_chosen.emit(*self.last_client)
+
+    def _chosen(self, item: QListWidgetItem) -> None:
+        client_id = int(item.data(Qt.ItemDataRole.UserRole))
+        self.client_chosen.emit(client_id, self.known_clients.get(client_id, ""))
+
+
+class HistoryPage(Page):
+    def __init__(self, api: ApiClient):
+        super().__init__("История", "Найдите клиента по ID или по части имени.")
+        self.api = api
+
+        bar = QHBoxLayout()
+        bar.setSpacing(12)
+        self.query = QLineEdit()
+        self.query.setPlaceholderText("ID или имя клиента")
+        self.query.returnPressed.connect(self.search)
+        bar.addWidget(self.query, 1)
+        self.search_button = QPushButton("Найти")
+        self.search_button.setObjectName("primaryButton")
+        self.search_button.clicked.connect(self.search)
+        bar.addWidget(self.search_button)
+        self.count = muted("")
+        bar.addWidget(self.count)
+        self.root.addLayout(bar)
+
+        scroll, body = make_scroll()
+        self.list_layout = QVBoxLayout(body)
+        self.list_layout.setContentsMargins(0, 0, 6, 0)
+        self.list_layout.setSpacing(12)
+        self.root.addWidget(scroll, 1)
+
+    def search(self) -> None:
+        query = self.query.text().strip()
+        if not query:
+            notify(self, "Введите ID или имя клиента.", "error")
+            return
+        data = call_api(self, self.api.get_history, query)
+        if data is None:
+            return
+        items = data.get("items", [])
+        self.render(items)
+
+    def render(self, items: list[dict[str, Any]]) -> None:
+        clear_layout(self.list_layout)
+        groups: dict[Any, list[dict[str, Any]]] = {}
+        for item in items:
+            groups.setdefault(item.get("recommendation_id"), []).append(item)
+        self.count.setText(f"Рекомендаций: {len(groups)}")
+
+        if not groups:
+            label = QLabel("По этому запросу записей нет.")
+            label.setObjectName("empty")
+            self.list_layout.addWidget(label)
+            self.list_layout.addStretch()
+            return
+
+        for rec_id, rows in groups.items():
+            first = rows[0]
+            card, layout = make_card((18, 14, 18, 14), 8)
+            head = QHBoxLayout()
+            title = QLabel(f"Рекомендация №{rec_id}")
+            title.setObjectName("cardTitle")
+            head.addWidget(title)
+            head.addStretch()
+            head.addWidget(muted(format_date(first.get("recommendation_date"))))
+            layout.addLayout(head)
+            layout.addWidget(muted(f"{first.get('client_name', '')} (ID {first.get('client_id', '')})"))
+            divider = QFrame()
+            divider.setObjectName("divider")
+            divider.setFixedHeight(1)
+            layout.addWidget(divider)
+            for row in rows:
+                line = QHBoxLayout()
+                line.setSpacing(10)
+                number = muted(f"№{row.get('medicine_number', '')}")
+                number.setFixedWidth(46)
+                line.addWidget(number)
+                line.addWidget(QLabel(str(row.get("medicine_name", ""))), 1)
+                line.addWidget(muted(str(row.get("medicine_category", ""))))
+                line.addWidget(make_badge(str(row.get("evidence_type", ""))))
+                layout.addLayout(line)
+            self.list_layout.addWidget(card)
+        self.list_layout.addStretch()
+
+
+class SuppliersPage(Page):
+    def __init__(self, api: ApiClient):
+        super().__init__("Поставщики", "Аптеки и магазины Астаны, где можно искать препараты.")
+        self.api = api
+        self.items: list[dict[str, Any]] = []
+
+        bar = QHBoxLayout()
+        bar.setSpacing(12)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Поиск по названию или адресу")
+        self.search.textChanged.connect(self.render)
+        bar.addWidget(self.search, 1)
+        refresh = QPushButton("Обновить")
+        refresh.clicked.connect(self.load)
+        bar.addWidget(refresh)
+        self.count = muted("")
+        bar.addWidget(self.count)
+        self.root.addLayout(bar)
+
+        scroll, body = make_scroll()
+        self.grid = QGridLayout(body)
+        self.grid.setContentsMargins(0, 0, 6, 0)
+        self.grid.setHorizontalSpacing(14)
+        self.grid.setVerticalSpacing(12)
+        self.grid.setColumnStretch(0, 1)
+        self.grid.setColumnStretch(1, 1)
+        self.root.addWidget(scroll, 1)
+
+    def load(self) -> None:
+        data = call_api(self, self.api.get_suppliers)
+        if data is None:
+            return
+        self.items = data.get("items", [])
+        self.render()
+
+    def render(self) -> None:
+        query = self.search.text().strip().lower()
+        items = [
+            item
+            for item in self.items
+            if query in " ".join(str(item.get(key) or "") for key in ("name", "address", "notes", "supplier_type")).lower()
+        ]
+        self.count.setText(f"Всего: {len(items)}")
+        reset_grid(self.grid)
+        for index, item in enumerate(items):
+            self.grid.addWidget(self._card(item), index // 2, index % 2, Qt.AlignmentFlag.AlignTop)
+        self.grid.setRowStretch((len(items) + 1) // 2, 1)
+
+    def _card(self, item: dict[str, Any]) -> QFrame:
+        card, layout = make_card((18, 16, 18, 16), 8)
+        head = QHBoxLayout()
+        title = QLabel(str(item.get("name", "")))
+        title.setObjectName("cardTitle")
+        title.setWordWrap(True)
+        head.addWidget(title, 1)
+        tag = QLabel(str(item.get("supplier_type", "")))
+        tag.setObjectName("tag")
+        tag.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        head.addWidget(tag)
+        layout.addLayout(head)
+
+        address = str(item.get("address", ""))
+        address_label = QLabel(address)
+        address_label.setWordWrap(True)
+        layout.addWidget(address_label)
+
+        notes = str(item.get("notes") or "")
+        if notes:
+            layout.addWidget(muted(notes, True))
+
+        copy_button = QPushButton("Копировать адрес")
+        copy_button.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        copy_button.clicked.connect(lambda _checked=False, text=address: self._copy(text))
+        layout.addWidget(copy_button)
+        return card
+
+    def _copy(self, text: str) -> None:
+        QApplication.clipboard().setText(text)
+        notify(self, "Адрес скопирован.", "success")
+
+
+class AdminPage(Page):
+    client_deleted = pyqtSignal(int)
+
+    def __init__(self, api: ApiClient):
+        super().__init__("Администрирование", "Операции, доступные только администратору.")
+        self.api = api
+
+        row = QHBoxLayout()
+        row.setSpacing(18)
+
+        danger, danger_layout = make_card((22, 20, 22, 20), 14)
+        danger_layout.addWidget(section("Удаление клиента"))
+        danger_layout.addWidget(
+            muted("Клиент и вся его история рекомендаций будут удалены без возможности восстановления.", True)
+        )
+        self.delete_input = QLineEdit()
+        self.delete_input.setValidator(QIntValidator(1, 999999999))
+        self.delete_input.setPlaceholderText("ID клиента")
+        danger_layout.addWidget(labeled("ID клиента", self.delete_input))
+        self.delete_button = QPushButton("Удалить клиента")
+        self.delete_button.setObjectName("dangerButton")
+        self.delete_button.clicked.connect(self._delete)
+        danger_layout.addWidget(self.delete_button)
+        danger_layout.addStretch()
+        row.addWidget(danger, 1)
+
+        server, server_layout = make_card((22, 20, 22, 20), 14)
+        server_layout.addWidget(section("Сервер"))
+        server_layout.addWidget(muted(f"Адрес API: {self.api.base_url}", True))
+        check = QPushButton("Проверить подключение")
+        check.clicked.connect(self._check)
+        server_layout.addWidget(check)
+        server_layout.addStretch()
+        row.addWidget(server, 1)
+
+        self.root.addLayout(row)
+        self.root.addStretch()
+
+    def _delete(self) -> None:
+        raw = self.delete_input.text().strip()
+        if not raw.isdigit():
+            notify(self, "Укажите числовой ID клиента.", "error")
+            return
+        client_id = int(raw)
+        answer = QMessageBox.question(
+            self,
+            "Подтверждение удаления",
+            f"Удалить клиента с ID {client_id} и всю его историю рекомендаций?\nДействие нельзя отменить.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        result = call_api(self, self.api.delete_client, client_id)
+        if result is None:
+            return
+        notify(self, result.get("message", f"Клиент с ID {client_id} удалён."), "success")
+        self.delete_input.clear()
+        self.client_deleted.emit(client_id)
+
+    def _check(self) -> None:
+        result = call_api(self, self.api.get_categories)
+        if result is not None:
+            notify(self, "Сервер отвечает.", "success")
+
+
+class HelpPage(Page):
+    def __init__(self):
+        super().__init__("Справка", "Как читать подборку препаратов.")
+        card, layout = make_card((24, 22, 24, 22), 16)
+        layout.addWidget(section("О доказательности препаратов"))
+        rows = (
+            (SCIENCE, "Есть клинические исследования, которые подтверждают эффект хотя бы частично."),
+            (TRADITIONAL, "Основан на многолетнем применении. Надёжных клинических данных пока мало."),
+        )
+        for evidence, text in rows:
+            line = QHBoxLayout()
+            line.setSpacing(14)
+            line.addWidget(make_badge(evidence), 0, Qt.AlignmentFlag.AlignTop)
+            label = QLabel(text)
+            label.setWordWrap(True)
+            line.addWidget(label, 1)
+            layout.addLayout(line)
+        layout.addWidget(
+            muted(
+                "Деление ориентировочное и основано на общем уровне научных данных. "
+                "Подборка носит справочный характер и не заменяет консультацию врача. "
+                "Наличие препарата уточняйте у поставщика.",
+                True,
+            )
+        )
+        self.root.addWidget(card)
+        self.root.addStretch()
 
 
 class AuthWindow(QWidget):
@@ -396,699 +1190,182 @@ class AuthWindow(QWidget):
     def __init__(self, api: ApiClient):
         super().__init__()
         self.api = api
-        self.setWindowTitle("Королевская Аптека Тайланд — Авторизация")
-        self.setFixedWidth(420)
-        self._build_ui()
+        self.setWindowTitle("Королевская Аптека Тайланд")
+        self.setFixedSize(900, 560)
 
-    def _build_ui(self) -> None:
-        root = QVBoxLayout(self)
-        root.setContentsMargins(20, 20, 20, 20)
-        root.setSpacing(12)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
 
-        title = QLabel("Королевская Аптека Тайланд")
-        title.setObjectName("headerTitle")
-        subtitle = QLabel(f"Подключение к API: {self.api.base_url}")
-        subtitle.setObjectName("mutedLabel")
+        panel = QFrame()
+        panel.setObjectName("brandPanel")
+        panel.setFixedWidth(360)
+        panel_layout = QVBoxLayout(panel)
+        panel_layout.setContentsMargins(40, 48, 40, 36)
+        panel_layout.setSpacing(14)
+        panel_layout.addWidget(BrandMark(60))
+        panel_layout.addSpacing(10)
+        title = QLabel("Королевская\nАптека Тайланд")
+        title.setObjectName("brandTitle")
+        text = QLabel("Подбор тайских препаратов по запросу клиента: традиционных и проверенных наукой.")
+        text.setObjectName("brandText")
+        text.setWordWrap(True)
+        panel_layout.addWidget(title)
+        panel_layout.addWidget(text)
+        panel_layout.addStretch()
+        self.status = QLabel("")
+        self.status.setObjectName("brandText")
+        self.status.setWordWrap(True)
+        panel_layout.addWidget(self.status)
+        layout.addWidget(panel)
 
-        root.addWidget(title)
-        root.addWidget(subtitle)
+        right = QWidget()
+        right.setObjectName("authRoot")
+        right_layout = QVBoxLayout(right)
+        right_layout.setContentsMargins(56, 48, 56, 40)
+        right_layout.setSpacing(20)
+        heading = QLabel("Вход в систему")
+        heading.setObjectName("pageTitle")
+        right_layout.addWidget(heading)
+        self.mode = Segmented([("Вход", 0), ("Регистрация", 1)])
+        self.mode.changed.connect(lambda: self.forms.setCurrentIndex(self.mode.value()))
+        right_layout.addWidget(self.mode, 0, Qt.AlignmentFlag.AlignLeft)
+        self.forms = QStackedWidget()
+        self.forms.addWidget(self._login_form())
+        self.forms.addWidget(self._register_form())
+        right_layout.addWidget(self.forms)
+        right_layout.addStretch()
+        layout.addWidget(right, 1)
 
-        self.tabs = QTabWidget()
-        self.tabs.addTab(self._build_login_tab(), "Вход")
-        self.tabs.addTab(self._build_register_tab(), "Регистрация")
-        root.addWidget(self.tabs)
+        self.toast = Toast(self)
 
-    def _build_login_tab(self) -> QWidget:
-        widget = QWidget()
-        layout = QVBoxLayout(widget)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(12)
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.toast.reposition()
 
-        form = QFormLayout()
-        form.setSpacing(10)
+    def _password_toggle(self, *fields: QLineEdit) -> QCheckBox:
+        box = QCheckBox("Показать пароль")
 
-        self.login_username = QLineEdit()
-        self.login_username.setPlaceholderText("Введите логин")
+        def toggle(checked: bool) -> None:
+            mode = QLineEdit.EchoMode.Normal if checked else QLineEdit.EchoMode.Password
+            for field in fields:
+                field.setEchoMode(mode)
 
-        self.login_password = QLineEdit()
-        self.login_password.setPlaceholderText("Введите пароль")
-        self.login_password.setEchoMode(QLineEdit.EchoMode.Password)
-        self.login_password.returnPressed.connect(self._handle_login)
+        box.toggled.connect(toggle)
+        return box
 
-        form.addRow("Логин:", self.login_username)
-        form.addRow("Пароль:", self.login_password)
-        layout.addLayout(form)
+    def _login_form(self) -> QWidget:
+        form = QWidget()
+        layout = QVBoxLayout(form)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(14)
 
+        self.login_user = QLineEdit()
+        self.login_user.setPlaceholderText("Введите логин")
+        self.login_pass = QLineEdit()
+        self.login_pass.setPlaceholderText("Введите пароль")
+        self.login_pass.setEchoMode(QLineEdit.EchoMode.Password)
+        self.login_pass.returnPressed.connect(self._login)
+
+        layout.addWidget(labeled("Логин", self.login_user))
+        layout.addWidget(labeled("Пароль", self.login_pass))
+        layout.addWidget(self._password_toggle(self.login_pass))
         self.login_button = QPushButton("Войти")
         self.login_button.setObjectName("primaryButton")
-        self.login_button.clicked.connect(self._handle_login)
+        self.login_button.clicked.connect(self._login)
         layout.addWidget(self.login_button)
-        layout.addStretch()
-        return widget
+        return form
 
-    def _build_register_tab(self) -> QWidget:
-        widget = QWidget()
-        layout = QVBoxLayout(widget)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(12)
+    def _register_form(self) -> QWidget:
+        form = QWidget()
+        layout = QVBoxLayout(form)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(14)
 
-        form = QFormLayout()
-        form.setSpacing(10)
+        self.reg_user = QLineEdit()
+        self.reg_user.setPlaceholderText("Минимум 3 символа")
+        self.reg_pass = QLineEdit()
+        self.reg_pass.setPlaceholderText("Минимум 4 символа")
+        self.reg_pass.setEchoMode(QLineEdit.EchoMode.Password)
+        self.reg_admin = QLineEdit()
+        self.reg_admin.setPlaceholderText("Оставьте пустым для обычного сотрудника")
+        self.reg_admin.setEchoMode(QLineEdit.EchoMode.Password)
+        self.reg_admin.returnPressed.connect(self._register)
 
-        self.reg_username = QLineEdit()
-        self.reg_username.setPlaceholderText("Минимум 3 символа")
-
-        self.reg_password = QLineEdit()
-        self.reg_password.setPlaceholderText("Минимум 4 символа")
-        self.reg_password.setEchoMode(QLineEdit.EchoMode.Password)
-
-        self.reg_admin_password = QLineEdit()
-        self.reg_admin_password.setPlaceholderText("Оставьте пустым для роли user")
-        self.reg_admin_password.setEchoMode(QLineEdit.EchoMode.Password)
-        self.reg_admin_password.returnPressed.connect(self._handle_register)
-
-        form.addRow("Логин:", self.reg_username)
-        form.addRow("Пароль:", self.reg_password)
-        form.addRow("Пароль админа:", self.reg_admin_password)
-        layout.addLayout(form)
-
-        note = QLabel("Для регистрации обычного сотрудника оставьте поле «Пароль админа» пустым.")
-        note.setObjectName("mutedLabel")
-        note.setWordWrap(True)
-        layout.addWidget(note)
-
-        self.register_button = QPushButton("Зарегистрироваться")
+        layout.addWidget(labeled("Логин", self.reg_user))
+        layout.addWidget(labeled("Пароль", self.reg_pass))
+        layout.addWidget(labeled("Пароль администратора", self.reg_admin))
+        layout.addWidget(self._password_toggle(self.reg_pass, self.reg_admin))
+        self.register_button = QPushButton("Создать аккаунт")
         self.register_button.setObjectName("primaryButton")
-        self.register_button.clicked.connect(self._handle_register)
+        self.register_button.clicked.connect(self._register)
         layout.addWidget(self.register_button)
-        layout.addStretch()
-        return widget
+        return form
+
+    def check_server(self) -> None:
+        try:
+            self.api.get_categories()
+            ok = True
+        except ApiError:
+            ok = False
+        color = "#7ED9B5" if ok else "#FFB4AB"
+        state = "Сервер доступен" if ok else "Сервер не отвечает"
+        self.status.setStyleSheet(f"color: {color};")
+        self.status.setText(f"{state}: {self.api.base_url}")
 
     def reset_fields(self) -> None:
-        self.login_password.clear()
-        self.reg_password.clear()
-        self.reg_admin_password.clear()
-        self.tabs.setCurrentIndex(0)
-        self.login_username.setFocus()
+        self.login_pass.clear()
+        self.reg_pass.clear()
+        self.reg_admin.clear()
+        self.mode.reset()
+        self.forms.setCurrentIndex(0)
+        self.login_user.setFocus()
 
-    def _handle_login(self) -> None:
-        username = self.login_username.text().strip()
-        password = self.login_password.text()
+    def _login(self) -> None:
+        username = self.login_user.text().strip()
+        password = self.login_pass.text()
         if not username or not password:
-            QMessageBox.warning(self, "Проверка ввода", "Введите логин и пароль.")
+            notify(self, "Введите логин и пароль.", "error")
             return
-
         self.login_button.setEnabled(False)
         try:
             self.api.login(username, password)
         except ApiError as exc:
-            QMessageBox.warning(self, "Ошибка входа", exc.message)
+            notify(self, exc.message, "error")
             return
         finally:
             self.login_button.setEnabled(True)
-
         self.authenticated.emit()
 
-    def _handle_register(self) -> None:
-        username = self.reg_username.text().strip()
-        password = self.reg_password.text()
-        admin_password = self.reg_admin_password.text().strip() or None
-
+    def _register(self) -> None:
+        username = self.reg_user.text().strip()
+        password = self.reg_pass.text()
+        admin_password = self.reg_admin.text().strip() or None
         if len(username) < 3:
-            QMessageBox.warning(self, "Проверка ввода", "Логин должен быть не короче 3 символов.")
+            notify(self, "Логин должен быть не короче 3 символов.", "error")
             return
         if len(password) < 4:
-            QMessageBox.warning(self, "Проверка ввода", "Пароль должен быть не короче 4 символов.")
+            notify(self, "Пароль должен быть не короче 4 символов.", "error")
             return
-
         self.register_button.setEnabled(False)
         try:
             result = self.api.register(username, password, admin_password)
         except ApiError as exc:
-            QMessageBox.warning(self, "Ошибка регистрации", exc.message)
+            notify(self, exc.message, "error")
             return
         finally:
             self.register_button.setEnabled(True)
 
-        created_user = result.get("user", {})
-        role = created_user.get("role", "user")
-        QMessageBox.information(
-            self,
-            "Регистрация завершена",
-            f"Пользователь «{created_user.get('username', username)}» "
-            f"(роль: {role}) успешно зарегистрирован. Выполните вход.",
-        )
-        self.login_username.setText(username)
-        self.login_password.clear()
-        self.reg_password.clear()
-        self.reg_admin_password.clear()
-        self.tabs.setCurrentIndex(0)
-        self.login_password.setFocus()
-
-
-class MedicinesTab(QWidget):
-    def __init__(self, api: ApiClient):
-        super().__init__()
-        self.api = api
-        self._build_ui()
-
-    def _build_ui(self) -> None:
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 14, 14, 14)
-        layout.setSpacing(10)
-
-        filters_box = QGroupBox("Фильтры")
-        filters_layout = QHBoxLayout(filters_box)
-        filters_layout.setSpacing(10)
-
-        filters_layout.addWidget(QLabel("Категория:"))
-        self.category_combo = QComboBox()
-        self.category_combo.setMinimumWidth(240)
-        self.category_combo.addItem("Все категории", None)
-        self.category_combo.currentIndexChanged.connect(self.load_medicines)
-        filters_layout.addWidget(self.category_combo)
-
-        filters_layout.addWidget(QLabel("Доказательность:"))
-        self.evidence_combo = QComboBox()
-        self.evidence_combo.setMinimumWidth(180)
-        self.evidence_combo.addItem("Все", None)
-        self.evidence_combo.addItem(EVIDENCE_SCIENCE, EVIDENCE_SCIENCE)
-        self.evidence_combo.addItem(EVIDENCE_TRADITIONAL, EVIDENCE_TRADITIONAL)
-        self.evidence_combo.currentIndexChanged.connect(self.load_medicines)
-        filters_layout.addWidget(self.evidence_combo)
-
-        self.refresh_button = QPushButton("Обновить")
-        self.refresh_button.setObjectName("primaryButton")
-        self.refresh_button.clicked.connect(self.load_medicines)
-        filters_layout.addWidget(self.refresh_button)
-
-        filters_layout.addStretch()
-        self.count_label = QLabel("Найдено: 0")
-        self.count_label.setObjectName("statusInfo")
-        filters_layout.addWidget(self.count_label)
-
-        layout.addWidget(filters_box)
-
-        self.table = QTableWidget()
-        configure_table(self.table, ["ID", "Название", "Категория", "Доказательность", "Описание"])
-        header = self.table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
-        header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
-        self.table.setColumnWidth(1, 220)
-        self.table.setColumnWidth(2, 190)
-        layout.addWidget(self.table)
-
-    def set_categories(self, categories: list[str]) -> None:
-        current = self.category_combo.currentData()
-        self.category_combo.blockSignals(True)
-        self.category_combo.clear()
-        self.category_combo.addItem("Все категории", None)
-        for category in categories:
-            self.category_combo.addItem(category, category)
-        idx = self.category_combo.findData(current)
-        if idx >= 0:
-            self.category_combo.setCurrentIndex(idx)
-        self.category_combo.blockSignals(False)
-
-    def load_medicines(self) -> None:
-        selected_category = self.category_combo.currentData()
-        selected_evidence = self.evidence_combo.currentData()
-        categories = [selected_category] if selected_category else None
-
-        try:
-            data = self.api.get_medicines(categories=categories, evidence=selected_evidence)
-        except ApiError as exc:
-            QMessageBox.warning(self, "Ошибка загрузки препаратов", exc.message)
-            return
-
-        items = data.get("items", [])
-        self.count_label.setText(f"Найдено: {data.get('count', len(items))}")
-
-        self.table.setRowCount(len(items))
-        for row_idx, item in enumerate(items):
-            id_item = QTableWidgetItem(str(item.get("id", "")))
-            id_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.table.setItem(row_idx, 0, id_item)
-            self.table.setItem(row_idx, 1, QTableWidgetItem(str(item.get("name", ""))))
-            self.table.setItem(row_idx, 2, QTableWidgetItem(str(item.get("category", ""))))
-            self.table.setItem(row_idx, 3, QTableWidgetItem(str(item.get("evidence_type", ""))))
-            self.table.setItem(row_idx, 4, QTableWidgetItem(str(item.get("description", ""))))
-        self.table.resizeRowsToContents()
-
-
-class ClientsTab(QWidget):
-    def __init__(self, api: ApiClient):
-        super().__init__()
-        self.api = api
-        self._build_ui()
-        self.apply_role_permissions()
-
-    def _build_ui(self) -> None:
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(14, 14, 14, 14)
-        layout.setSpacing(14)
-
-        left_col = QVBoxLayout()
-        left_col.setSpacing(12)
-
-        create_box = QGroupBox("Создание клиента")
-        create_layout = QVBoxLayout(create_box)
-        create_layout.setSpacing(10)
-
-        create_form = QFormLayout()
-        create_form.setSpacing(8)
-        self.client_name_input = QLineEdit()
-        self.client_name_input.setPlaceholderText("Например: Иван Петров")
-        self.client_note_input = QLineEdit()
-        self.client_note_input.setPlaceholderText("Телефон или заметка (необязательно)")
-        create_form.addRow("Имя клиента:", self.client_name_input)
-        create_form.addRow("Контакт / заметка:", self.client_note_input)
-        create_layout.addLayout(create_form)
-
-        self.create_client_btn = QPushButton("Создать клиента")
-        self.create_client_btn.setObjectName("primaryButton")
-        self.create_client_btn.clicked.connect(self._handle_create_client)
-        create_layout.addWidget(self.create_client_btn)
-
-        self.created_client_label = QLabel("Клиент в этой сессии ещё не создавался.")
-        self.created_client_label.setObjectName("mutedLabel")
-        self.created_client_label.setWordWrap(True)
-        create_layout.addWidget(self.created_client_label)
-
-        left_col.addWidget(create_box)
-
-        delete_box = QGroupBox("Удаление клиента")
-        delete_layout = QVBoxLayout(delete_box)
-        delete_layout.setSpacing(10)
-
-        delete_form = QFormLayout()
-        delete_form.setSpacing(8)
-        self.delete_client_id_input = QLineEdit()
-        self.delete_client_id_input.setValidator(QIntValidator(1, 999999999))
-        self.delete_client_id_input.setPlaceholderText("ID клиента")
-        delete_form.addRow("ID клиента:", self.delete_client_id_input)
-        delete_layout.addLayout(delete_form)
-
-        self.delete_client_btn = QPushButton("Удалить клиента")
-        self.delete_client_btn.setObjectName("dangerButton")
-        self.delete_client_btn.clicked.connect(self._handle_delete_client)
-        delete_layout.addWidget(self.delete_client_btn)
-
-        self.delete_role_hint = QLabel("")
-        self.delete_role_hint.setObjectName("mutedLabel")
-        self.delete_role_hint.setWordWrap(True)
-        delete_layout.addWidget(self.delete_role_hint)
-
-        left_col.addWidget(delete_box)
-        left_col.addStretch()
-
-        right_col = QVBoxLayout()
-        right_col.setSpacing(10)
-
-        rec_box = QGroupBox("Подбор и сохранение рекомендаций")
-        rec_layout = QVBoxLayout(rec_box)
-        rec_layout.setSpacing(10)
-
-        top_form = QHBoxLayout()
-        top_form.setSpacing(10)
-        top_form.addWidget(QLabel("ID клиента:"))
-        self.rec_client_id_input = QLineEdit()
-        self.rec_client_id_input.setValidator(QIntValidator(1, 999999999))
-        self.rec_client_id_input.setPlaceholderText("Например: 1")
-        self.rec_client_id_input.setFixedWidth(120)
-        top_form.addWidget(self.rec_client_id_input)
-
-        top_form.addWidget(QLabel("Доказательность:"))
-        self.rec_evidence_combo = QComboBox()
-        self.rec_evidence_combo.addItem("Все", None)
-        self.rec_evidence_combo.addItem(EVIDENCE_SCIENCE, EVIDENCE_SCIENCE)
-        self.rec_evidence_combo.addItem(EVIDENCE_TRADITIONAL, EVIDENCE_TRADITIONAL)
-        top_form.addWidget(self.rec_evidence_combo)
-        top_form.addStretch()
-        rec_layout.addLayout(top_form)
-
-        cat_header = QHBoxLayout()
-        cat_header.addWidget(QLabel("Выберите категории (одну или несколько):"))
-        cat_header.addStretch()
-        clear_cats_btn = QPushButton("Снять выделение")
-        clear_cats_btn.clicked.connect(self._clear_selected_categories)
-        cat_header.addWidget(clear_cats_btn)
-        rec_layout.addLayout(cat_header)
-
-        self.categories_list = QListWidget()
-        self.categories_list.setMaximumHeight(175)
-        self.categories_list.itemClicked.connect(self._toggle_item_checkbox)
-        rec_layout.addWidget(self.categories_list)
-
-        action_row = QHBoxLayout()
-        self.recommend_btn = QPushButton("Подобрать и сохранить")
-        self.recommend_btn.setObjectName("primaryButton")
-        self.recommend_btn.clicked.connect(self._handle_create_recommendation)
-        action_row.addWidget(self.recommend_btn)
-
-        self.rec_status_label = QLabel("")
-        self.rec_status_label.setObjectName("statusInfo")
-        action_row.addWidget(self.rec_status_label)
-        action_row.addStretch()
-        rec_layout.addLayout(action_row)
-
-        self.rec_table = QTableWidget()
-        configure_table(
-            self.rec_table,
-            ["ID", "Название", "Категория", "Доказательность", "Тег", "Описание"],
-        )
-        header = self.rec_table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
-        header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
-        self.rec_table.setColumnWidth(1, 200)
-        self.rec_table.setColumnWidth(2, 170)
-        rec_layout.addWidget(self.rec_table)
-
-        right_col.addWidget(rec_box)
-
-        layout.addLayout(left_col, 1)
-        layout.addLayout(right_col, 2)
-
-    def apply_role_permissions(self) -> None:
-        is_admin = self.api.role == "admin"
-        self.delete_client_btn.setEnabled(is_admin)
-        if is_admin:
-            self.delete_role_hint.setText("Доступ разрешён (роль: admin). Удаление удалит клиента и его рекомендации.")
-        else:
-            role_name = self.api.role or "user"
-            self.delete_role_hint.setText(
-                f"Удаление отключено: операция доступна только администратору (ваша роль: {role_name})."
-            )
-
-    def set_categories(self, categories: list[str]) -> None:
-        self.categories_list.clear()
-        for category in categories:
-            item = QListWidgetItem(category)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Unchecked)
-            self.categories_list.addItem(item)
-
-    def _toggle_item_checkbox(self, item: QListWidgetItem) -> None:
-        if item.checkState() == Qt.CheckState.Checked:
-            item.setCheckState(Qt.CheckState.Unchecked)
-        else:
-            item.setCheckState(Qt.CheckState.Checked)
-
-    def _clear_selected_categories(self) -> None:
-        for i in range(self.categories_list.count()):
-            self.categories_list.item(i).setCheckState(Qt.CheckState.Unchecked)
-
-    def _selected_categories(self) -> list[str]:
-        selected = []
-        for i in range(self.categories_list.count()):
-            item = self.categories_list.item(i)
-            if item.checkState() == Qt.CheckState.Checked:
-                selected.append(item.text())
-        return selected
-
-    def _handle_create_client(self) -> None:
-        full_name = self.client_name_input.text().strip()
-        note = self.client_note_input.text().strip()
-        if not full_name:
-            QMessageBox.warning(self, "Проверка ввода", "Введите имя клиента.")
-            return
-
-        self.create_client_btn.setEnabled(False)
-        try:
-            client = self.api.create_client(full_name, note or None)
-        except ApiError as exc:
-            QMessageBox.warning(self, "Ошибка создания клиента", exc.message)
-            return
-        finally:
-            self.create_client_btn.setEnabled(True)
-
-        client_id = client.get("id")
-        self.created_client_label.setText(
-            f"Создан клиент: {client.get('full_name')} (ID {client_id})"
-        )
-        self.rec_client_id_input.setText(str(client_id))
-        self.client_name_input.clear()
-        self.client_note_input.clear()
-
-    def _handle_create_recommendation(self) -> None:
-        raw_id = self.rec_client_id_input.text().strip()
-        if not raw_id.isdigit():
-            QMessageBox.warning(self, "Проверка ввода", "Укажите числовой ID клиента.")
-            return
-
-        categories = self._selected_categories()
-        if not categories:
-            QMessageBox.warning(self, "Проверка ввода", "Выберите хотя бы одну категорию.")
-            return
-
-        client_id = int(raw_id)
-        evidence = self.rec_evidence_combo.currentData()
-
-        self.recommend_btn.setEnabled(False)
-        try:
-            data = self.api.create_recommendation(client_id, categories, evidence)
-        except ApiError as exc:
-            QMessageBox.warning(self, "Ошибка подбора рекомендаций", exc.message)
-            return
-        finally:
-            self.recommend_btn.setEnabled(True)
-
-        rec_id = data.get("recommendation_id")
-        medicines = data.get("medicines", [])
-        self.rec_status_label.setText(
-            f"Рекомендация №{rec_id} сохранена для клиента ID {client_id} "
-            f"(подобрано: {data.get('count', len(medicines))})"
-        )
-
-        self.rec_table.setRowCount(len(medicines))
-        for row_idx, med in enumerate(medicines):
-            id_item = QTableWidgetItem(str(med.get("id", "")))
-            id_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.rec_table.setItem(row_idx, 0, id_item)
-            self.rec_table.setItem(row_idx, 1, QTableWidgetItem(str(med.get("name", ""))))
-            self.rec_table.setItem(row_idx, 2, QTableWidgetItem(str(med.get("category", ""))))
-            self.rec_table.setItem(row_idx, 3, QTableWidgetItem(str(med.get("evidence_type", ""))))
-            self.rec_table.setItem(row_idx, 4, QTableWidgetItem(str(med.get("tag", ""))))
-            self.rec_table.setItem(row_idx, 5, QTableWidgetItem(str(med.get("description", ""))))
-        self.rec_table.resizeRowsToContents()
-
-    def _handle_delete_client(self) -> None:
-        if self.api.role != "admin":
-            QMessageBox.warning(
-                self,
-                "Доступ запрещён",
-                "Удаление клиента доступно только пользователю с ролью admin.",
-            )
-            return
-
-        raw_id = self.delete_client_id_input.text().strip()
-        if not raw_id.isdigit():
-            QMessageBox.warning(self, "Проверка ввода", "Укажите числовой ID клиента для удаления.")
-            return
-
-        client_id = int(raw_id)
-        confirm = QMessageBox.question(
-            self,
-            "Подтверждение удаления",
-            f"Удалить клиента с ID {client_id} и всю его историю рекомендаций?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if confirm != QMessageBox.StandardButton.Yes:
-            return
-
-        self.delete_client_btn.setEnabled(False)
-        try:
-            result = self.api.delete_client(client_id)
-        except ApiError as exc:
-            QMessageBox.warning(self, "Ошибка удаления клиента", exc.message)
-            return
-        finally:
-            self.apply_role_permissions()
-
-        QMessageBox.information(
-            self,
-            "Клиент удалён",
-            result.get("message", f"Клиент с ID {client_id} удалён."),
-        )
-        self.delete_client_id_input.clear()
-        if self.rec_client_id_input.text().strip() == str(client_id):
-            self.rec_client_id_input.clear()
-            self.rec_table.setRowCount(0)
-            self.rec_status_label.clear()
-
-
-class HistorySuppliersTab(QWidget):
-    def __init__(self, api: ApiClient):
-        super().__init__()
-        self.api = api
-        self._build_ui()
-
-    def _build_ui(self) -> None:
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 14, 14, 14)
-
-        splitter = QSplitter(Qt.Orientation.Vertical)
-
-        history_box = QGroupBox("История рекомендаций")
-        history_layout = QVBoxLayout(history_box)
-        history_layout.setSpacing(10)
-
-        search_row = QHBoxLayout()
-        search_row.setSpacing(8)
-        search_row.addWidget(QLabel("Клиент (ID или имя):"))
-        self.history_query_input = QLineEdit()
-        self.history_query_input.setPlaceholderText("Введите ID или часть имени клиента")
-        self.history_query_input.returnPressed.connect(self.search_history)
-        search_row.addWidget(self.history_query_input)
-
-        self.history_search_btn = QPushButton("Найти")
-        self.history_search_btn.setObjectName("primaryButton")
-        self.history_search_btn.clicked.connect(self.search_history)
-        search_row.addWidget(self.history_search_btn)
-
-        self.history_count_label = QLabel("")
-        self.history_count_label.setObjectName("mutedLabel")
-        search_row.addWidget(self.history_count_label)
-        history_layout.addLayout(search_row)
-
-        self.history_table = QTableWidget()
-        configure_table(
-            self.history_table,
-            [
-                "ID рек.",
-                "Дата",
-                "ID клиента",
-                "Клиент",
-                "№ преп.",
-                "Препарат",
-                "Категория",
-                "Доказательность",
-                "Тег",
-            ],
-        )
-        h_header = self.history_table.horizontalHeader()
-        h_header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        h_header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        h_header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        h_header.setSectionResizeMode(3, QHeaderView.ResizeMode.Interactive)
-        h_header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
-        h_header.setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
-        h_header.setSectionResizeMode(6, QHeaderView.ResizeMode.Interactive)
-        h_header.setSectionResizeMode(7, QHeaderView.ResizeMode.ResizeToContents)
-        h_header.setSectionResizeMode(8, QHeaderView.ResizeMode.ResizeToContents)
-        self.history_table.setColumnWidth(3, 150)
-        self.history_table.setColumnWidth(6, 170)
-        history_layout.addWidget(self.history_table)
-
-        suppliers_box = QGroupBox("Поставщики и аптеки")
-        suppliers_layout = QVBoxLayout(suppliers_box)
-        suppliers_layout.setSpacing(10)
-
-        suppliers_bar = QHBoxLayout()
-        self.suppliers_refresh_btn = QPushButton("Обновить список поставщиков")
-        self.suppliers_refresh_btn.clicked.connect(self.load_suppliers)
-        suppliers_bar.addWidget(self.suppliers_refresh_btn)
-
-        self.suppliers_count_label = QLabel("")
-        self.suppliers_count_label.setObjectName("mutedLabel")
-        suppliers_bar.addWidget(self.suppliers_count_label)
-        suppliers_bar.addStretch()
-        suppliers_layout.addLayout(suppliers_bar)
-
-        self.suppliers_table = QTableWidget()
-        configure_table(
-            self.suppliers_table,
-            ["ID", "Название", "Тип", "Адрес", "Примечание"],
-        )
-        s_header = self.suppliers_table.horizontalHeader()
-        s_header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        s_header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
-        s_header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        s_header.setSectionResizeMode(3, QHeaderView.ResizeMode.Interactive)
-        s_header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
-        self.suppliers_table.setColumnWidth(1, 210)
-        self.suppliers_table.setColumnWidth(3, 250)
-        suppliers_layout.addWidget(self.suppliers_table)
-
-        splitter.addWidget(history_box)
-        splitter.addWidget(suppliers_box)
-        splitter.setStretchFactor(0, 1)
-        splitter.setStretchFactor(1, 1)
-        layout.addWidget(splitter)
-
-    def search_history(self) -> None:
-        query = self.history_query_input.text().strip()
-        if not query:
-            QMessageBox.warning(self, "Проверка ввода", "Введите ID или имя клиента.")
-            return
-
-        self.history_search_btn.setEnabled(False)
-        try:
-            data = self.api.get_history(query)
-        except ApiError as exc:
-            QMessageBox.warning(self, "Ошибка поиска истории", exc.message)
-            return
-        finally:
-            self.history_search_btn.setEnabled(True)
-
-        items = data.get("items", [])
-        count = data.get("count", len(items))
-        self.history_count_label.setText(f"Записей: {count}")
-
-        self.history_table.setRowCount(len(items))
-        for row_idx, item in enumerate(items):
-            values = [
-                str(item.get("recommendation_id", "")),
-                format_iso_date(item.get("recommendation_date")),
-                str(item.get("client_id", "")),
-                str(item.get("client_name", "")),
-                str(item.get("medicine_number", "")),
-                str(item.get("medicine_name", "")),
-                str(item.get("medicine_category", "")),
-                str(item.get("evidence_type", "")),
-                str(item.get("tag", "")),
-            ]
-            for col_idx, val in enumerate(values):
-                cell = QTableWidgetItem(val)
-                if col_idx in (0, 2, 4):
-                    cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                self.history_table.setItem(row_idx, col_idx, cell)
-        self.history_table.resizeRowsToContents()
-
-        if not items:
-            QMessageBox.information(self, "История рекомендаций", "По данному запросу записи не найдены.")
-
-    def load_suppliers(self) -> None:
-        self.suppliers_refresh_btn.setEnabled(False)
-        try:
-            data = self.api.get_suppliers()
-        except ApiError as exc:
-            QMessageBox.warning(self, "Ошибка загрузки поставщиков", exc.message)
-            return
-        finally:
-            self.suppliers_refresh_btn.setEnabled(True)
-
-        items = data.get("items", [])
-        self.suppliers_count_label.setText(f"Всего: {data.get('count', len(items))}")
-
-        self.suppliers_table.setRowCount(len(items))
-        for row_idx, item in enumerate(items):
-            id_item = QTableWidgetItem(str(item.get("id", "")))
-            id_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.suppliers_table.setItem(row_idx, 0, id_item)
-            self.suppliers_table.setItem(row_idx, 1, QTableWidgetItem(str(item.get("name", ""))))
-            self.suppliers_table.setItem(row_idx, 2, QTableWidgetItem(str(item.get("supplier_type", ""))))
-            self.suppliers_table.setItem(row_idx, 3, QTableWidgetItem(str(item.get("address", ""))))
-            self.suppliers_table.setItem(row_idx, 4, QTableWidgetItem(str(item.get("notes") or "")))
-        self.suppliers_table.resizeRowsToContents()
+        role = result.get("user", {}).get("role", "user")
+        role_name = "администратор" if role == "admin" else "сотрудник"
+        notify(self, f"Аккаунт создан ({role_name}). Теперь войдите.", "success")
+        self.login_user.setText(username)
+        self.login_pass.clear()
+        self.reg_pass.clear()
+        self.reg_admin.clear()
+        self.mode.reset()
+        self.forms.setCurrentIndex(0)
+        self.login_pass.setFocus()
 
 
 class MainWindow(QMainWindow):
@@ -1097,70 +1374,117 @@ class MainWindow(QMainWindow):
     def __init__(self, api: ApiClient):
         super().__init__()
         self.api = api
+        self.known_clients: dict[int, str] = {}
         self.setWindowTitle("Королевская Аптека Тайланд")
-        self.resize(1120, 740)
-        self.setMinimumSize(920, 620)
-        self._build_ui()
+        self.resize(1200, 780)
+        self.setMinimumSize(1020, 680)
 
-    def _build_ui(self) -> None:
         central = QWidget()
+        central.setObjectName("root")
         self.setCentralWidget(central)
+        layout = QHBoxLayout(central)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
 
-        root = QVBoxLayout(central)
-        root.setContentsMargins(14, 12, 14, 14)
-        root.setSpacing(12)
+        sidebar = QFrame()
+        sidebar.setObjectName("sidebar")
+        sidebar.setFixedWidth(240)
+        side = QVBoxLayout(sidebar)
+        side.setContentsMargins(0, 24, 0, 20)
+        side.setSpacing(0)
 
-        status_bar = QFrame()
-        status_bar.setObjectName("statusBar")
-        status_layout = QHBoxLayout(status_bar)
-        status_layout.setContentsMargins(14, 8, 14, 8)
-        status_layout.setSpacing(12)
+        brand = QHBoxLayout()
+        brand.setContentsMargins(20, 0, 20, 0)
+        brand.setSpacing(12)
+        brand.addWidget(BrandMark(42))
+        title = QLabel("Королевская\nАптека Тайланд")
+        title.setObjectName("sideTitle")
+        brand.addWidget(title, 1)
+        side.addLayout(brand)
+        side.addSpacing(26)
 
-        app_title = QLabel("Королевская Аптека Тайланд")
-        app_title.setObjectName("headerTitle")
-        status_layout.addWidget(app_title)
-        status_layout.addStretch()
+        self.pick = PickPage(api, self.known_clients)
+        self.catalog = CatalogPage(api)
+        self.clients = ClientsPage(api, self.known_clients)
+        self.history = HistoryPage(api)
+        self.suppliers = SuppliersPage(api)
+        self.help = HelpPage()
+        pages = [
+            ("Подбор", self.pick),
+            ("Каталог", self.catalog),
+            ("Клиенты", self.clients),
+            ("История", self.history),
+            ("Поставщики", self.suppliers),
+        ]
+        self.admin: AdminPage | None = None
+        if api.role == "admin":
+            self.admin = AdminPage(api)
+            self.admin.client_deleted.connect(self.pick.client_deleted)
+            pages.append(("Администрирование", self.admin))
+        pages.append(("Справка", self.help))
 
-        self.user_status_label = QLabel("")
-        self.user_status_label.setObjectName("statusInfo")
-        status_layout.addWidget(self.user_status_label)
+        self.stack = QStackedWidget()
+        self.nav = QButtonGroup(self)
+        self.nav.setExclusive(True)
+        for index, (label, page) in enumerate(pages):
+            button = QPushButton(label)
+            button.setObjectName("nav")
+            button.setCheckable(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.nav.addButton(button, index)
+            side.addWidget(button)
+            self.stack.addWidget(page)
+        self.nav.button(0).setChecked(True)
+        self.nav.idClicked.connect(self.stack.setCurrentIndex)
+        side.addStretch()
 
-        self.logout_button = QPushButton("Выйти")
-        self.logout_button.clicked.connect(self._handle_logout)
-        status_layout.addWidget(self.logout_button)
+        user_box = QVBoxLayout()
+        user_box.setContentsMargins(20, 0, 20, 0)
+        user_box.setSpacing(2)
+        self.user_label = QLabel("")
+        self.user_label.setObjectName("sideUser")
+        self.role_label = QLabel("")
+        self.role_label.setObjectName("sideRole")
+        user_box.addWidget(self.user_label)
+        user_box.addWidget(self.role_label)
+        user_box.addSpacing(12)
+        logout = QPushButton("Выйти")
+        logout.setObjectName("ghost")
+        logout.setCursor(Qt.CursorShape.PointingHandCursor)
+        logout.clicked.connect(self._logout)
+        user_box.addWidget(logout)
+        side.addLayout(user_box)
 
-        root.addWidget(status_bar)
+        layout.addWidget(sidebar)
+        layout.addWidget(self.stack, 1)
 
-        self.tabs = QTabWidget()
-        self.medicines_tab = MedicinesTab(self.api)
-        self.clients_tab = ClientsTab(self.api)
-        self.history_suppliers_tab = HistorySuppliersTab(self.api)
+        self.clients.client_created.connect(self._client_created)
+        self.clients.client_chosen.connect(self._open_pick)
+        self.toast = Toast(central)
 
-        self.tabs.addTab(self.medicines_tab, "Препараты")
-        self.tabs.addTab(self.clients_tab, "Клиенты и рекомендации")
-        self.tabs.addTab(self.history_suppliers_tab, "История и поставщики")
-        root.addWidget(self.tabs)
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.toast.reposition()
 
-    def load_session(self) -> None:
-        self.user_status_label.setText(
-            f"Пользователь: {self.api.username}  |  Роль: {self.api.role}"
-        )
-        self.clients_tab.apply_role_permissions()
+    def _client_created(self, client_id: int, _name: str) -> None:
+        self.pick.select_client(client_id)
 
-        try:
-            categories = self.api.get_categories()
-        except ApiError as exc:
-            QMessageBox.warning(self, "Ошибка загрузки категорий", exc.message)
-            categories = []
+    def _open_pick(self, client_id: int, _name: str) -> None:
+        self.pick.select_client(client_id)
+        self.nav.button(0).click()
 
-        self.medicines_tab.set_categories(categories)
-        self.clients_tab.set_categories(categories)
-        self.medicines_tab.load_medicines()
-        self.history_suppliers_tab.load_suppliers()
-
-    def _handle_logout(self) -> None:
+    def _logout(self) -> None:
         self.api.logout()
         self.logged_out.emit()
+
+    def load_session(self) -> None:
+        self.user_label.setText(self.api.username)
+        self.role_label.setText("Администратор" if self.api.role == "admin" else "Сотрудник")
+        categories = call_api(self, self.api.get_categories) or []
+        self.pick.set_categories(categories)
+        self.catalog.set_categories(categories)
+        self.catalog.load()
+        self.suppliers.load()
 
 
 class AppController:
@@ -1172,6 +1496,7 @@ class AppController:
 
     def start(self) -> None:
         self.auth_window.show()
+        QTimer.singleShot(200, self.auth_window.check_server)
 
     def _on_authenticated(self) -> None:
         self.auth_window.hide()
@@ -1187,13 +1512,14 @@ class AppController:
             self.main_window = None
         self.auth_window.reset_fields()
         self.auth_window.show()
+        self.auth_window.check_server()
 
 
 def main() -> int:
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
-    app.setFont(QFont("Segoe UI", 10))
-    app.setStyleSheet(APP_STYLESHEET)
+    app.setFont(QFont("Noto Sans", 10))
+    app.setStyleSheet(STYLE)
 
     controller = AppController()
     controller.start()

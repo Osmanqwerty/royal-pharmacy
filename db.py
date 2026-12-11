@@ -1,11 +1,7 @@
-import os
 import psycopg2
 import hashlib
 import secrets
-from dotenv import load_dotenv
 from psycopg2.extras import RealDictCursor
-
-load_dotenv()
 
 CATEGORIES = [
     "Мужское здоровье и либидо",
@@ -25,14 +21,14 @@ CATEGORIES = [
 SCIENCE = "Проверен наукой"
 TRADITIONAL = "Традиционный"
 
-ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
+ADMIN_PASSWORD = "Osman 2026"
 
 DB_CONFIG = {
-    "dbname": os.getenv("DB_NAME", "royal_pharmacy_2"),
-    "user": os.getenv("DB_USER", "postgres"),
-    "password": os.getenv("DB_PASSWORD", ""),
-    "host": os.getenv("DB_HOST", "localhost"),
-    "port": int(os.getenv("DB_PORT", "5432")),
+    "dbname": "royal_pharmacy_2",
+    "user": "postgres",
+    "password": "123",
+    "host": "localhost",
+    "port": 5432,
 }
 
 
