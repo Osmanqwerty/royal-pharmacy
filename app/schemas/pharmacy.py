@@ -9,8 +9,8 @@ class RegisterRequest(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    username: str = Field(..., min_length=1)
-    password: str = Field(..., min_length=1)
+    username: str = Field(..., min_length=2)
+    password: str = Field(..., min_length=4)
 
 
 class UserOut(BaseModel):

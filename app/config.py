@@ -27,7 +27,7 @@ TRADITIONAL_LABEL = "Традиционный"
 class Settings:
     db_name: str = os.getenv("DB_NAME", "royal_pharmacy_2")
     db_user: str = os.getenv("DB_USER", "postgres")
-    db_password: str = os.getenv("DB_PASSWORD", "postgres")
+    db_password: str = os.getenv("DB_PASSWORD", "123")
     db_host: str = os.getenv("DB_HOST", "127.0.0.1")
     db_port: int = int(os.getenv("DB_PORT", "5432"))
     admin_password: str = os.getenv("ADMIN_PASSWORD", "Osman 2026")

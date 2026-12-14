@@ -195,6 +195,5 @@ def main() -> None:
     conn.close()
     print("До свидания!")
 
-
 if __name__ == "__main__":
     main()
