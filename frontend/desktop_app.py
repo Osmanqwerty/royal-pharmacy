@@ -1,16 +1,28 @@
 import os
+import re
 import sys
 from typing import Any
 
 import requests
-from PyQt6.QtCore import QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor, QFont, QIntValidator, QPainter
+from PyQt6.QtCore import QRectF, QSettings, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import (
+    QBrush,
+    QColor,
+    QFont,
+    QFontDatabase,
+    QIcon,
+    QIntValidator,
+    QPainter,
+    QPalette,
+    QPixmap,
+)
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QButtonGroup,
     QCheckBox,
     QComboBox,
+    QFontComboBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -34,139 +46,307 @@ from PyQt6.QtWidgets import (
 API_BASE_URL = os.getenv("API_BASE_URL", "http://127.0.0.1:8000")
 SCIENCE = "Проверен наукой"
 TRADITIONAL = "Традиционный"
-SCIENCE_TEXT = "#0B6556"
-TRADITIONAL_TEXT = "#8A5A0B"
 
-STYLE = """
-QWidget#root, QWidget#authRoot, QWidget#page { background: #EEF3F1; }
-QLabel { background: transparent; color: #14231F; }
-QToolTip { background: #14231F; color: #FFFFFF; border: none; padding: 6px; }
+DEFAULT_THEME = "Нефрит"
+DEFAULT_FONT = "Segoe UI"
+DEFAULT_SIZE = 13
 
-QFrame#sidebar, QFrame#brandPanel { background: #0F2F28; }
-QLabel#sideTitle { color: #FFFFFF; font-size: 15px; font-weight: 700; }
-QLabel#sideUser { color: #FFFFFF; font-size: 14px; font-weight: 600; }
-QLabel#sideRole { color: #9FBFB4; font-size: 12px; }
-QLabel#brandTitle { color: #FFFFFF; font-size: 28px; font-weight: 700; }
-QLabel#brandText { color: #B7D2C8; font-size: 14px; }
+BASE_THEME = {
+    "bg": "#EEF3F1", "surface": "#FFFFFF", "surface_alt": "#F7FAF8", "hover": "#F1F6F3", "soft": "#E7F0EC",
+    "border": "#C9D6D0", "card_border": "#D5E0DB", "divider": "#E3EBE7", "row_line": "#EDF2EF",
+    "text": "#000000", "muted": "#3F4B46", "placeholder": "#6B7A74",
+    "accent": "#1D6B58", "accent_hover": "#175646", "accent_text": "#FFFFFF", "accent_disabled": "#B9CCC5",
+    "side_bg": "#0F2F28", "side_text": "#C9DDD6", "side_role": "#9FBFB4", "brand_text": "#B7D2C8",
+    "gold": "#E2A52B", "ghost_border": "#2D5A4E", "ghost_hover": "#17463B",
+    "sci_stripe": "#1FA38D", "sci_bg": "#DDF3EE", "sci_text": "#0B6556",
+    "trad_stripe": "#D9922B", "trad_bg": "#FBEBCF", "trad_text": "#8A5A0B",
+    "danger": "#B3261E", "danger_hover": "#8F1D17",
+    "scroll": "#BFD0C9", "toast_bg": "#14231F", "toast_ok": "#1D6B58", "toast_err": "#B3261E",
+    "tag_bg": "#EEF3F1", "disabled_text": "#9AAAA4", "disabled_bg": "#F1F4F2",
+}
+
+THEMES = {
+    "Нефрит": dict(BASE_THEME),
+    "Тёмная": dict(BASE_THEME, **{
+        "bg": "#14191C", "surface": "#1D2529", "surface_alt": "#222C31", "hover": "#26323A", "soft": "#2C3A42",
+        "border": "#3A4A52", "card_border": "#2E3B42", "divider": "#2E3B42", "row_line": "#27333A",
+        "text": "#F2F5F4", "muted": "#B4C2BD", "placeholder": "#8FA19A",
+        "accent": "#2FA98C", "accent_hover": "#3FBFA0", "accent_text": "#06201A", "accent_disabled": "#34504A",
+        "side_bg": "#0C1113", "side_text": "#C9D6D1", "side_role": "#8FA8A0", "brand_text": "#B7C7C1",
+        "ghost_border": "#2D4048", "ghost_hover": "#1A262B",
+        "sci_stripe": "#2FA98C", "sci_bg": "#16403A", "sci_text": "#8FE3CF",
+        "trad_stripe": "#E0A33A", "trad_bg": "#4A3711", "trad_text": "#F3CF8A",
+        "danger": "#D9453B", "danger_hover": "#B83A31",
+        "scroll": "#3A4A52", "toast_bg": "#3A4A52", "toast_ok": "#1F7F69", "toast_err": "#B3261E",
+        "tag_bg": "#2C3A42", "disabled_text": "#6F817A", "disabled_bg": "#222C31",
+    }),
+    "Undertale": dict(BASE_THEME, **{
+        "bg": "#000000", "surface": "#0A0A0A", "surface_alt": "#111111", "hover": "#1A1A1A", "soft": "#2A2A2A",
+        "border": "#FFFFFF", "card_border": "#FFFFFF", "divider": "#555555", "row_line": "#333333",
+        "text": "#FFFFFF", "muted": "#C8C8C8", "placeholder": "#8A8A8A",
+        "accent": "#FFD800", "accent_hover": "#FFE84D", "accent_text": "#000000", "accent_disabled": "#6B5C00",
+        "side_bg": "#000000", "side_text": "#FFFFFF", "side_role": "#FFD800", "brand_text": "#FFFFFF",
+        "gold": "#FF0000", "ghost_border": "#FFFFFF", "ghost_hover": "#222222",
+        "sci_stripe": "#00C000", "sci_bg": "#003D00", "sci_text": "#7CFF7C",
+        "trad_stripe": "#FF8A00", "trad_bg": "#4A2A00", "trad_text": "#FFB84D",
+        "danger": "#FF0000", "danger_hover": "#B30000",
+        "scroll": "#888888", "toast_bg": "#2A2A2A", "toast_ok": "#007A00", "toast_err": "#C00000",
+        "tag_bg": "#222222", "disabled_text": "#6E6E6E", "disabled_bg": "#151515",
+    }),
+    "Сакура": dict(BASE_THEME, **{
+        "bg": "#FBF1F4", "surface": "#FFFFFF", "surface_alt": "#FDF7F9", "hover": "#FBEAF0", "soft": "#F8DDE7",
+        "border": "#E6C9D3", "card_border": "#EED6DE", "divider": "#F1DDE4", "row_line": "#F6E6EB",
+        "muted": "#5A4650", "placeholder": "#8E7580",
+        "accent": "#C2416B", "accent_hover": "#A3345A", "accent_disabled": "#E5B5C4",
+        "side_bg": "#4A1F30", "side_text": "#F4D6E0", "side_role": "#E3B2C3", "brand_text": "#EBC4D1",
+        "gold": "#F2B84B", "ghost_border": "#7A3A52", "ghost_hover": "#5E2A40",
+        "sci_text": "#0B5A4E", "trad_text": "#7A4E08",
+        "scroll": "#E2BCCA", "toast_bg": "#3B1B28",
+        "tag_bg": "#FBEAF0", "disabled_text": "#A79199", "disabled_bg": "#F6EAEE",
+    }),
+    "Океан": dict(BASE_THEME, **{
+        "bg": "#EDF4FA", "surface": "#FFFFFF", "surface_alt": "#F6FAFD", "hover": "#EAF2F9", "soft": "#DCEAF6",
+        "border": "#C3D5E4", "card_border": "#D0DFEB", "divider": "#E0EBF3", "row_line": "#E9F1F7",
+        "muted": "#3A4A59", "placeholder": "#6D7F8F",
+        "accent": "#1F6FB2", "accent_hover": "#175A93", "accent_disabled": "#AECBE4",
+        "side_bg": "#0E2B45", "side_text": "#CFE1F0", "side_role": "#9DB9D0", "brand_text": "#B9D0E3",
+        "gold": "#F2B84B", "ghost_border": "#24496B", "ghost_hover": "#173B5A",
+        "sci_text": "#0B5A4E", "trad_text": "#7A4E08",
+        "scroll": "#B9CEDF", "toast_bg": "#10263B",
+        "tag_bg": "#EAF2F9", "disabled_text": "#8FA3B4", "disabled_bg": "#EAF0F5",
+    }),
+}
+
+CURRENT = {"theme": THEMES[DEFAULT_THEME]}
+
+STYLE_TEMPLATE = """
+QWidget { font-size: @fs@px; }
+QWidget#root, QWidget#authRoot, QWidget#page { background: @bg@; }
+QLabel { background: transparent; color: @text@; }
+QToolTip { background: @toast_bg@; color: #FFFFFF; border: none; padding: 6px; }
+
+QFrame#sidebar, QFrame#brandPanel { background: @side_bg@; }
+QLabel#sideTitle { color: #FFFFFF; font-size: @fs_m@px; font-weight: 700; }
+QLabel#sideUser { color: #FFFFFF; font-size: @fs@px; font-weight: 600; }
+QLabel#sideRole { color: @side_role@; font-size: @fs_s@px; }
+QLabel#brandTitle { color: #FFFFFF; font-size: @fs_brand@px; font-weight: 700; }
+QLabel#brandText { color: @brand_text@; font-size: @fs@px; }
 
 QPushButton#nav {
-    background: transparent; color: #C9DDD6; border: none;
+    background: transparent; color: @side_text@; border: none;
     border-left: 3px solid transparent; border-radius: 0;
-    text-align: left; padding: 12px 20px; font-size: 14px;
+    text-align: left; padding: 12px 20px; font-size: @fs@px;
 }
 QPushButton#nav:hover { background: rgba(255, 255, 255, 6%); }
 QPushButton#nav:checked {
     background: rgba(255, 255, 255, 12%); color: #FFFFFF;
-    border-left: 3px solid #E2A52B;
+    border-left: 3px solid @gold@;
 }
 QPushButton#ghost {
-    background: transparent; color: #CFE3DC; border: 1px solid #2D5A4E;
+    background: transparent; color: @side_text@; border: 1px solid @ghost_border@;
     border-radius: 8px; padding: 8px 12px;
 }
-QPushButton#ghost:hover { background: #17463B; }
+QPushButton#ghost:hover { background: @ghost_hover@; }
 
-QLabel#pageTitle { font-size: 26px; font-weight: 700; color: #0F2F28; }
-QLabel#pageSub { font-size: 14px; color: #5E6F69; }
-QLabel#sectionLabel { font-size: 15px; font-weight: 600; }
-QLabel#fieldLabel { font-size: 12px; color: #5E6F69; }
-QLabel#muted { font-size: 12px; color: #5E6F69; }
-QLabel#groupTitle { font-size: 16px; font-weight: 700; color: #0F2F28; padding-top: 6px; }
-QLabel#cardTitle { font-size: 15px; font-weight: 600; }
-QLabel#empty { color: #5E6F69; font-size: 14px; }
+QLabel#pageTitle { font-size: @fs_title@px; font-weight: 700; color: @text@; }
+QLabel#pageSub { font-size: @fs@px; color: @muted@; }
+QLabel#sectionLabel { font-size: @fs_m@px; font-weight: 600; }
+QLabel#fieldLabel { font-size: @fs_s@px; color: @muted@; }
+QLabel#muted { font-size: @fs_s@px; color: @muted@; }
+QLabel#groupTitle { font-size: @fs_l@px; font-weight: 700; color: @text@; padding-top: 6px; }
+QLabel#cardTitle { font-size: @fs_m@px; font-weight: 600; }
+QLabel#empty { color: @muted@; font-size: @fs@px; }
+QLabel#sample {
+    background: @surface_alt@; border: 1px solid @card_border@; border-radius: 10px;
+    padding: 12px 14px; font-size: @fs_m@px;
+}
 
-QFrame#card { background: #FFFFFF; border: 1px solid #D5E0DB; border-radius: 12px; }
+QFrame#card { background: @surface@; border: 1px solid @card_border@; border-radius: 12px; }
 QFrame#stripe {
-    border: none; background: #1FA38D;
+    border: none; background: @sci_stripe@;
     border-top-left-radius: 11px; border-bottom-left-radius: 11px;
 }
-QFrame#stripe[evidence="traditional"] { background: #D9922B; }
-QFrame#divider { background: #E3EBE7; border: none; }
+QFrame#stripe[evidence="traditional"] { background: @trad_stripe@; }
+QFrame#divider { background: @divider@; border: none; }
 
 QLabel#badge {
-    border-radius: 9px; padding: 3px 10px; font-size: 12px; font-weight: 600;
-    background: #DDF3EE; color: #0B6556;
+    border-radius: 9px; padding: 3px 10px; font-size: @fs_s@px; font-weight: 600;
+    background: @sci_bg@; color: @sci_text@;
 }
-QLabel#badge[evidence="traditional"] { background: #FBEBCF; color: #8A5A0B; }
+QLabel#badge[evidence="traditional"] { background: @trad_bg@; color: @trad_text@; }
 QLabel#tag {
-    background: #EEF3F1; color: #3D524B; border-radius: 9px;
-    padding: 3px 10px; font-size: 12px;
+    background: @tag_bg@; color: @text@; border-radius: 9px;
+    padding: 3px 10px; font-size: @fs_s@px;
 }
 
 QLineEdit, QComboBox {
-    background: #FFFFFF; border: 1px solid #C9D6D0; border-radius: 8px;
-    padding: 9px 12px; selection-background-color: #1D6B58;
+    background: @surface@; border: 1px solid @border@; border-radius: 8px;
+    padding: 9px 12px; color: @text@;
+    selection-background-color: @accent@; selection-color: @accent_text@;
 }
-QLineEdit:focus, QComboBox:focus { border: 1px solid #1D6B58; }
+QLineEdit:focus, QComboBox:focus { border: 1px solid @accent@; }
 QComboBox QAbstractItemView {
-    background: #FFFFFF; border: 1px solid #D5E0DB; outline: 0;
-    selection-background-color: #E7F0EC; selection-color: #14231F;
+    background: @surface@; border: 1px solid @card_border@; outline: 0; color: @text@;
+    selection-background-color: @soft@; selection-color: @text@;
 }
-QCheckBox { color: #5E6F69; spacing: 8px; }
+QCheckBox { color: @text@; spacing: 8px; }
 
 QPushButton {
-    background: #FFFFFF; color: #14231F; border: 1px solid #C9D6D0;
+    background: @surface@; color: @text@; border: 1px solid @border@;
     border-radius: 8px; padding: 9px 16px; font-weight: 500;
 }
-QPushButton:hover { background: #F1F6F3; }
-QPushButton:pressed { background: #E7F0EC; }
-QPushButton:disabled { color: #9AAAA4; background: #F1F4F2; }
+QPushButton:hover { background: @hover@; }
+QPushButton:pressed { background: @soft@; }
+QPushButton:disabled { color: @disabled_text@; background: @disabled_bg@; }
 QPushButton#primaryButton {
-    background: #1D6B58; color: #FFFFFF; border: 1px solid #1D6B58; font-weight: 600;
+    background: @accent@; color: @accent_text@; border: 1px solid @accent@; font-weight: 600;
 }
-QPushButton#primaryButton:hover { background: #175646; }
-QPushButton#primaryButton:disabled { background: #B9CCC5; border-color: #B9CCC5; color: #FFFFFF; }
+QPushButton#primaryButton:hover { background: @accent_hover@; }
+QPushButton#primaryButton:disabled {
+    background: @accent_disabled@; border-color: @accent_disabled@; color: @accent_text@;
+}
 QPushButton#dangerButton {
-    background: #B3261E; color: #FFFFFF; border: 1px solid #B3261E; font-weight: 600;
+    background: @danger@; color: #FFFFFF; border: 1px solid @danger@; font-weight: 600;
 }
-QPushButton#dangerButton:hover { background: #8F1D17; }
+QPushButton#dangerButton:hover { background: @danger_hover@; }
 
 QPushButton#chip {
-    background: #FFFFFF; border: 1px solid #C9D6D0; border-radius: 17px;
+    background: @surface@; border: 1px solid @border@; border-radius: 17px;
     padding: 8px 14px; text-align: left;
 }
-QPushButton#chip:hover { background: #F1F6F3; }
-QPushButton#chip:checked { background: #1D6B58; border-color: #1D6B58; color: #FFFFFF; }
+QPushButton#chip:hover { background: @hover@; }
+QPushButton#chip:checked { background: @accent@; border-color: @accent@; color: @accent_text@; }
 
-QPushButton#seg { background: #FFFFFF; border: 1px solid #C9D6D0; border-radius: 0; padding: 8px 16px; }
+QPushButton#seg { background: @surface@; border: 1px solid @border@; border-radius: 0; padding: 8px 16px; }
 QPushButton#seg[pos="left"] { border-top-left-radius: 8px; border-bottom-left-radius: 8px; }
 QPushButton#seg[pos="mid"] { border-left: none; }
 QPushButton#seg[pos="right"] {
     border-left: none; border-top-right-radius: 8px; border-bottom-right-radius: 8px;
 }
-QPushButton#seg:hover { background: #F1F6F3; }
-QPushButton#seg:checked { background: #1D6B58; border-color: #1D6B58; color: #FFFFFF; }
+QPushButton#seg:hover { background: @hover@; }
+QPushButton#seg:checked { background: @accent@; border-color: @accent@; color: @accent_text@; }
 
 QTableWidget {
-    background: #FFFFFF; alternate-background-color: #F7FAF8;
-    border: 1px solid #D5E0DB; border-radius: 8px; gridline-color: transparent;
-    selection-background-color: #E7F0EC; selection-color: #14231F; outline: 0;
+    background: @surface@; alternate-background-color: @surface_alt@;
+    border: 1px solid @card_border@; border-radius: 8px; gridline-color: transparent;
+    color: @text@; selection-background-color: @soft@; selection-color: @text@; outline: 0;
 }
-QTableWidget::item { padding: 6px 8px; border-bottom: 1px solid #EDF2EF; }
+QTableWidget::item { padding: 6px 8px; border-bottom: 1px solid @row_line@; color: @text@; }
 QHeaderView::section {
-    background: #F1F6F3; color: #3D524B; font-weight: 600; border: none;
-    border-bottom: 1px solid #D5E0DB; padding: 10px; text-align: left;
+    background: @hover@; color: @text@; font-weight: 600; border: none;
+    border-bottom: 1px solid @card_border@; padding: 10px; text-align: left;
 }
+QTableCornerButton::section { background: @hover@; border: none; }
 
 QListWidget {
-    background: #FFFFFF; border: 1px solid #D5E0DB; border-radius: 10px;
-    padding: 6px; outline: 0;
+    background: @surface@; border: 1px solid @card_border@; border-radius: 10px;
+    padding: 6px; outline: 0; color: @text@;
 }
 QListWidget::item { padding: 10px 12px; border-radius: 8px; }
-QListWidget::item:hover { background: #F1F6F3; }
-QListWidget::item:selected { background: #E7F0EC; color: #14231F; }
+QListWidget::item:hover { background: @hover@; }
+QListWidget::item:selected { background: @soft@; color: @text@; }
 
 QScrollArea { background: transparent; border: none; }
 QScrollArea > QWidget > QWidget { background: transparent; }
 QWidget#scrollBody { background: transparent; }
 QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
-QScrollBar::handle:vertical { background: #BFD0C9; border-radius: 4px; min-height: 30px; }
+QScrollBar::handle:vertical { background: @scroll@; border-radius: 4px; min-height: 30px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
 
-QLabel#toast { background: #14231F; color: #FFFFFF; border-radius: 10px; font-size: 13px; }
-QLabel#toast[kind="error"] { background: #B3261E; }
-QLabel#toast[kind="success"] { background: #1D6B58; }
+QLabel#toast { background: @toast_bg@; color: #FFFFFF; border-radius: 10px; font-size: @fs@px; }
+QLabel#toast[kind="error"] { background: @toast_err@; }
+QLabel#toast[kind="success"] { background: @toast_ok@; }
+
+QMessageBox, QDialog { background: @surface@; }
+QMessageBox QLabel { color: @text@; }
 """
+
+
+def theme_color(key: str) -> str:
+    return CURRENT["theme"][key]
+
+
+def build_style(theme_name: str, base_size: int) -> str:
+    values: dict[str, Any] = dict(THEMES.get(theme_name, THEMES[DEFAULT_THEME]))
+    values.update(
+        {
+            "fs": base_size,
+            "fs_s": base_size - 1,
+            "fs_m": base_size + 2,
+            "fs_l": base_size + 3,
+            "fs_title": base_size + 13,
+            "fs_brand": base_size + 15,
+        }
+    )
+    return re.sub(r"@(\w+)@", lambda match: str(values[match.group(1)]), STYLE_TEMPLATE)
+
+
+def build_palette(theme: dict[str, str]) -> QPalette:
+    palette = QPalette()
+    roles = (
+        (QPalette.ColorRole.Window, "bg"),
+        (QPalette.ColorRole.WindowText, "text"),
+        (QPalette.ColorRole.Base, "surface"),
+        (QPalette.ColorRole.AlternateBase, "surface_alt"),
+        (QPalette.ColorRole.Text, "text"),
+        (QPalette.ColorRole.Button, "surface"),
+        (QPalette.ColorRole.ButtonText, "text"),
+        (QPalette.ColorRole.PlaceholderText, "placeholder"),
+        (QPalette.ColorRole.ToolTipBase, "toast_bg"),
+        (QPalette.ColorRole.Highlight, "accent"),
+        (QPalette.ColorRole.HighlightedText, "accent_text"),
+    )
+    for role, key in roles:
+        palette.setColor(role, QColor(theme[key]))
+    palette.setColor(QPalette.ColorRole.ToolTipText, QColor("#FFFFFF"))
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, QColor(theme["disabled_text"]))
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, QColor(theme["disabled_text"]))
+    return palette
+
+
+def load_appearance() -> tuple[str, str, int]:
+    settings = QSettings("RoyalPharmacy", "Frontend")
+    theme = str(settings.value("theme", DEFAULT_THEME))
+    family = str(settings.value("font_family", DEFAULT_FONT))
+    try:
+        size = int(settings.value("font_size", DEFAULT_SIZE))
+    except (TypeError, ValueError):
+        size = DEFAULT_SIZE
+    if theme not in THEMES:
+        theme = DEFAULT_THEME
+    return theme, family, max(10, min(20, size))
+
+
+def apply_appearance(theme_name: str, family: str, size: int) -> None:
+    app = QApplication.instance()
+    if theme_name not in THEMES:
+        theme_name = DEFAULT_THEME
+    CURRENT["theme"] = THEMES[theme_name]
+    font = QFont(family)
+    font.setPixelSize(size)
+    app.setPalette(build_palette(CURRENT["theme"]))
+    app.setFont(font)
+    app.setStyleSheet(build_style(theme_name, size))
+    settings = QSettings("RoyalPharmacy", "Frontend")
+    settings.setValue("theme", theme_name)
+    settings.setValue("font_family", family)
+    settings.setValue("font_size", size)
+
+
+def swatch_icon(theme_name: str) -> QIcon:
+    theme = THEMES[theme_name]
+    pixmap = QPixmap(52, 18)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QColor("#8A8A8A"))
+    for index, key in enumerate(("bg", "side_bg", "accent", "gold")):
+        painter.setBrush(QColor(theme[key]))
+        painter.drawRoundedRect(QRectF(index * 13 + 0.5, 0.5, 10, 17), 4, 4)
+    painter.end()
+    return QIcon(pixmap)
+
 
 class ApiError(Exception):
     def __init__(self, message: str, status_code: int | None = None):
@@ -473,9 +653,9 @@ class BrandMark(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         side = float(self.width())
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#E2A52B"))
+        painter.setBrush(QColor(theme_color("gold")))
         painter.drawRoundedRect(QRectF(0, 0, side, side), side * 0.28, side * 0.28)
-        painter.setBrush(QColor("#0F2F28"))
+        painter.setBrush(QColor(theme_color("side_bg")))
         arm = side * 0.16
         length = side * 0.56
         center = side / 2
@@ -722,9 +902,9 @@ class PickPage(Page):
 
     def _show_banner(self, text: str, kind: str) -> None:
         if kind == "success":
-            style = "background: #DDF3EE; color: #0B6556;"
+            style = f"background: {theme_color('sci_bg')}; color: {theme_color('text')};"
         else:
-            style = "background: #E3EBE7; color: #14231F;"
+            style = f"background: {theme_color('divider')}; color: {theme_color('text')};"
         self.banner.setStyleSheet(style + " border-radius: 10px; padding: 10px 14px;")
         self.banner.setText(text)
         self.banner.show()
@@ -842,7 +1022,7 @@ class CatalogPage(Page):
             number.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             evidence_text = str(item.get("evidence_type", ""))
             evidence = QTableWidgetItem(evidence_text)
-            color = SCIENCE_TEXT if evidence_text == SCIENCE else TRADITIONAL_TEXT
+            color = theme_color("sci_text") if evidence_text == SCIENCE else theme_color("trad_text")
             evidence.setForeground(QBrush(QColor(color)))
             font = QFont(evidence.font())
             font.setBold(True)
@@ -1184,6 +1364,102 @@ class HelpPage(Page):
         self.root.addStretch()
 
 
+class SettingsPage(Page):
+    appearance_changed = pyqtSignal(str, str, int)
+
+    def __init__(self):
+        super().__init__("Настройки", "Шрифт и цветовая тема. Изменения применяются сразу и запоминаются.")
+        theme_name, family, size = load_appearance()
+        self.theme_names = list(THEMES)
+
+        font_card, font_layout = make_card((22, 20, 22, 20), 14)
+        font_layout.addWidget(section("Шрифт"))
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        self.font_box = QFontComboBox()
+        self.font_box.setCurrentFont(QFont(family))
+        row.addWidget(labeled("Семейство шрифта", self.font_box), 1)
+        self.size_box = QComboBox()
+        for value in (11, 12, 13, 14, 15, 16, 18):
+            self.size_box.addItem(f"{value} px", value)
+        self.size_box.setCurrentIndex(max(self.size_box.findData(size), 0))
+        row.addWidget(labeled("Размер", self.size_box))
+        font_layout.addLayout(row)
+
+        quick = QHBoxLayout()
+        quick.setSpacing(8)
+        quick.addWidget(muted("Быстрый выбор:"))
+        for name in ("Segoe UI", "Comic Sans MS", "Papyrus", "Consolas"):
+            button = QPushButton(name)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(lambda _checked=False, value=name: self._quick_font(value))
+            quick.addWidget(button)
+        quick.addStretch()
+        font_layout.addLayout(quick)
+
+        sample = QLabel("Съешь ещё этих мягких французских булок, да выпей чаю. Abc 0123456789")
+        sample.setObjectName("sample")
+        sample.setWordWrap(True)
+        font_layout.addWidget(sample)
+        font_layout.addWidget(
+            muted("Показываются только шрифты, установленные в системе. Если у шрифта нет русских букв, их подставит другой шрифт.", True)
+        )
+        self.root.addWidget(font_card)
+
+        theme_card, theme_layout = make_card((22, 20, 22, 20), 14)
+        theme_layout.addWidget(section("Цветовая тема"))
+        grid = QGridLayout()
+        grid.setSpacing(10)
+        self.theme_group = QButtonGroup(self)
+        self.theme_group.setExclusive(True)
+        for index, name in enumerate(self.theme_names):
+            chip = QPushButton(name)
+            chip.setObjectName("chip")
+            chip.setCheckable(True)
+            chip.setCursor(Qt.CursorShape.PointingHandCursor)
+            chip.setIcon(swatch_icon(name))
+            chip.setIconSize(QSize(52, 18))
+            chip.setChecked(name == theme_name)
+            self.theme_group.addButton(chip, index)
+            grid.addWidget(chip, index // 3, index % 3)
+        for column in range(3):
+            grid.setColumnStretch(column, 1)
+        theme_layout.addLayout(grid)
+        reset = QPushButton("Сбросить настройки")
+        reset.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        reset.clicked.connect(self._reset)
+        theme_layout.addWidget(reset)
+        self.root.addWidget(theme_card)
+        self.root.addStretch()
+
+        self.font_box.currentFontChanged.connect(self._emit)
+        self.size_box.currentIndexChanged.connect(self._emit)
+        self.theme_group.idClicked.connect(self._emit)
+
+    def _emit(self, *_args) -> None:
+        theme = self.theme_names[self.theme_group.checkedId()]
+        family = self.font_box.currentFont().family()
+        size = int(self.size_box.currentData())
+        self.appearance_changed.emit(theme, family, size)
+
+    def _quick_font(self, name: str) -> None:
+        installed = {family.lower() for family in QFontDatabase.families()}
+        if name.lower() not in installed:
+            notify(self, f"Шрифт «{name}» не установлен в системе.", "error")
+            return
+        self.font_box.setCurrentFont(QFont(name))
+
+    def _reset(self) -> None:
+        self.font_box.blockSignals(True)
+        self.size_box.blockSignals(True)
+        self.font_box.setCurrentFont(QFont(DEFAULT_FONT))
+        self.size_box.setCurrentIndex(max(self.size_box.findData(DEFAULT_SIZE), 0))
+        self.font_box.blockSignals(False)
+        self.size_box.blockSignals(False)
+        self.theme_group.button(self.theme_names.index(DEFAULT_THEME)).setChecked(True)
+        self._emit()
+
+
 class AuthWindow(QWidget):
     authenticated = pyqtSignal()
 
@@ -1421,6 +1697,8 @@ class MainWindow(QMainWindow):
             self.admin = AdminPage(api)
             self.admin.client_deleted.connect(self.pick.client_deleted)
             pages.append(("Администрирование", self.admin))
+        self.settings = SettingsPage()
+        pages.append(("Настройки", self.settings))
         pages.append(("Справка", self.help))
 
         self.stack = QStackedWidget()
@@ -1460,6 +1738,7 @@ class MainWindow(QMainWindow):
 
         self.clients.client_created.connect(self._client_created)
         self.clients.client_chosen.connect(self._open_pick)
+        self.settings.appearance_changed.connect(self._appearance_changed)
         self.toast = Toast(central)
 
     def resizeEvent(self, event) -> None:
@@ -1472,6 +1751,12 @@ class MainWindow(QMainWindow):
     def _open_pick(self, client_id: int, _name: str) -> None:
         self.pick.select_client(client_id)
         self.nav.button(0).click()
+
+    def _appearance_changed(self, theme: str, family: str, size: int) -> None:
+        apply_appearance(theme, family, size)
+        self.catalog.apply_filter()
+        for mark in self.findChildren(BrandMark):
+            mark.update()
 
     def _logout(self) -> None:
         self.api.logout()
@@ -1518,8 +1803,8 @@ class AppController:
 def main() -> int:
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
-    app.setFont(QFont("Noto Sans", 10))
-    app.setStyleSheet(STYLE)
+    theme, family, size = load_appearance()
+    apply_appearance(theme, family, size)
 
     controller = AppController()
     controller.start()
